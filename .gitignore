@@ -1,0 +1,12 @@
+# Client data exported from the board: never commit
+quote-board-backup-*.json
+quote-board-*.csv
+*.csv
+
+# Generated calendar reminder
+*.ics
+
+# Local tool settings and OS files
+.claude/
+Thumbs.db
+desktop.ini

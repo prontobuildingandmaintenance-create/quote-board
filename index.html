@@ -1,0 +1,1417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quote Board</title>
+<style>
+:root{
+  --bg:#f3f4f1;--card:#fff;--ink:#1c2420;--muted:#5f6b65;--line:#dfe3dd;
+  --accent:#1e6b47;--accent-soft:#e4f1e9;
+  --amber:#9a5b00;--amber-soft:#fff2d9;
+  --red:#b42318;--red-soft:#fdeceb;
+  --blue:#1d5ea8;--blue-soft:#e8f0fa;
+  --grey-soft:#eceee9;--radius:10px;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+body.noscroll{overflow:hidden}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{color:var(--accent)}
+h1{font-size:22px;margin:0 0 2px}
+h2{font-size:16px;margin:0 0 4px}
+
+/* header */
+header.top{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:10px 20px;flex-wrap:wrap}
+.brand{display:flex;flex-direction:column;line-height:1.2}
+.brand strong{font-size:17px}
+.brand span{color:var(--muted);font-size:12.5px}
+nav.tabs{display:flex;gap:2px;flex:1;overflow-x:auto;min-width:0}
+nav.tabs button{background:none;border:0;padding:8px 12px;border-radius:8px;font:inherit;font-size:14.5px;color:var(--muted);cursor:pointer;white-space:nowrap}
+nav.tabs button:hover{color:var(--ink);background:var(--grey-soft)}
+nav.tabs button.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.pill{display:inline-block;min-width:20px;padding:0 6px;border-radius:10px;background:var(--red);color:#fff;font-size:12px;font-weight:600;text-align:center;line-height:20px;margin-left:6px}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid #d3d8d1;background:#fff;color:var(--ink);padding:7px 12px;border-radius:8px;font:inherit;font-size:14px;cursor:pointer;text-decoration:none;white-space:nowrap;line-height:1.3}
+.btn:hover{border-color:#aeb6ad;background:#fafbf9}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:#185a3b}
+.btn.danger{color:var(--red)}
+.btn.small{padding:5px 10px;font-size:13.5px}
+.linkbtn{background:none;border:0;padding:0;font:inherit;color:var(--accent);text-decoration:underline;cursor:pointer}
+
+main{max-width:1180px;margin:0 auto;padding:20px 20px 60px}
+.viewhead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.sub{color:var(--muted);font-size:13.5px;margin:0 0 10px}
+.meta{color:var(--muted);font-size:13px}
+.hint{background:var(--blue-soft);color:#173f6e;border-radius:8px;padding:8px 12px;font-size:14px;margin:0 0 16px}
+
+/* tiles */
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:22px}
+.tile{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.tile b{display:block;font-size:24px;line-height:1.2}
+.tile span{color:var(--muted);font-size:13px}
+.tile small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.tile.alert b,.tile.alert small{color:var(--red)}
+
+/* sections + rows */
+.section{margin-bottom:26px;max-width:900px}
+.count{display:inline-block;background:var(--grey-soft);color:var(--muted);border-radius:999px;padding:0 8px;font-size:12px;font-weight:600;margin-left:4px;vertical-align:2px}
+.row{background:#fff;border:1px solid var(--line);border-left-width:4px;border-left-color:var(--line);border-radius:var(--radius);padding:12px 14px;display:flex;gap:12px;margin-bottom:8px}
+.row.overdue{border-left-color:var(--red)}
+.row.due{border-left-color:#e2a33a}
+.check{flex:0 0 auto;width:32px;height:32px;border-radius:50%;border:2px solid #b9c1ba;background:#fff;cursor:pointer;display:grid;place-items:center;color:var(--accent);padding:0}
+.check svg{opacity:0}
+.check:hover{border-color:var(--accent);background:var(--accent-soft)}
+.check:hover svg{opacity:.8}
+.row .body{flex:1;min-width:0}
+.row .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:2px}
+.name{font-weight:600;cursor:pointer}
+.name:hover{text-decoration:underline}
+.details{font-size:14px;margin-top:4px;color:#33403a}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;background:var(--grey-soft);color:var(--muted);font-weight:600;white-space:nowrap}
+.tag.red{background:var(--red-soft);color:var(--red)}
+.tag.amber{background:var(--amber-soft);color:var(--amber)}
+.tag.green{background:var(--accent-soft);color:var(--accent)}
+.tag.blue{background:var(--blue-soft);color:var(--blue)}
+.msg{background:#f7f8f6;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:14px;margin:6px 0 2px}
+.warnline{background:var(--amber-soft);color:#6b4100;border-radius:8px;padding:6px 10px;font-size:13.5px;margin:6px 0}
+.actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.actions .spacer{flex:1}
+.empty{color:var(--muted);font-size:14px;background:#fff;border:1px dashed #cdd3cc;border-radius:var(--radius);padding:12px 14px;margin:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.list{background:#fff;border:1px solid var(--line);border-radius:var(--radius)}
+.li{display:flex;gap:12px;align-items:center;padding:9px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap;font-size:14px}
+.li:last-child{border-bottom:0}
+.li .when{width:96px;color:var(--muted);font-weight:600;font-size:13px}
+.li .right{margin-left:auto;color:var(--muted);font-size:13px}
+.li .tick{color:var(--accent);display:inline-flex}
+
+/* forms */
+label{display:block;font-size:13px;color:var(--muted);margin-bottom:10px}
+p.label{font-size:13px;color:var(--muted);margin:4px 0 6px}
+input,select,textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;border:1px solid #cfd5ce;border-radius:8px;font:inherit;font-size:15px;color:var(--ink);background:#fff}
+textarea{min-height:68px;resize:vertical}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:0 14px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 12px}
+.seg label,.checks label,label.chip,label.toggle{display:inline-flex;align-items:center;gap:7px;margin:0;color:var(--ink);font-size:14px;cursor:pointer}
+.seg label{border:1px solid var(--line);border-radius:8px;padding:7px 11px}
+.seg label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.seg input,.checks input,.chip input,.toggle input{width:auto;display:inline-block;margin:0}
+.checks{display:flex;flex-wrap:wrap;gap:8px 18px;margin:2px 0 12px}
+label.chip{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13.5px;background:#fff}
+label.chip.on{border-color:#9ccbb2;background:var(--accent-soft);color:var(--accent)}
+label.chip.date input{padding:2px 6px;font-size:13px;border-radius:6px;margin-left:2px}
+label.btn{display:inline-flex;margin:0;color:var(--ink);font-size:14px}
+
+/* board */
+.board{display:grid;grid-template-columns:repeat(4,minmax(240px,1fr));gap:12px;overflow-x:auto;padding-bottom:8px;align-items:start}
+.col{background:#e8eae5;border-radius:var(--radius);padding:10px;min-height:220px;transition:outline-color .1s}
+.col.over{outline:2px dashed var(--accent);outline-offset:-2px;background:#e1ebe4}
+.col h3{font-size:14px;margin:2px 4px 10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:9px 11px;margin-bottom:8px;cursor:grab;font-size:14px}
+.card:hover{border-color:#b9c1ba}
+.card.dragging{opacity:.45}
+.card .ctop{display:flex;justify-content:space-between;gap:8px}
+.card .tag{margin-top:6px;white-space:normal}
+.col .empty{font-size:13px;padding:10px;text-align:center;background:transparent}
+.foot-note{font-size:12px;color:var(--muted);margin:6px 4px 0}
+
+/* tables */
+.tablewrap{overflow-x:auto;background:#fff;border:1px solid var(--line);border-radius:var(--radius)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle;white-space:nowrap}
+tbody tr:last-child td{border-bottom:0}
+th{background:#f7f8f6;font-size:12px;color:var(--muted);font-weight:600}
+tr[data-act]{cursor:pointer}
+tbody tr:hover{background:#fafbf9}
+td.c,th.c{text-align:center}
+td input[type=checkbox]{width:18px;height:18px;margin:0;display:inline-block}
+td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:inline-block}
+.filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.filters input{flex:1;min-width:200px;margin:0}
+.filters select{width:auto;margin:0}
+
+/* panels */
+.narrow{max-width:780px}
+.panel{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:16px 20px;margin-bottom:16px}
+.welcome{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:24px 26px;max-width:720px}
+.welcome h1{margin-bottom:8px}
+.welcome ol{padding-left:20px;margin:12px 0 18px}
+.welcome li{margin-bottom:6px}
+.backupbar{background:var(--amber-soft);color:#5c3b00;border:1px solid #f1d9a8;border-radius:var(--radius);padding:9px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:16px;font-size:14px}
+
+/* modal */
+.modal{position:fixed;inset:0;background:rgba(20,26,23,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 14px;overflow-y:auto;z-index:20}
+.sheet{background:#fff;border-radius:14px;max-width:660px;width:100%;padding:20px 22px;box-shadow:0 20px 50px rgba(0,0,0,.2)}
+.sheet h3{font-size:14px;margin:14px 0 8px}
+.sheet-head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.sheet-head h2{margin:0;font-size:19px;flex:1}
+.x{border:0;background:none;font-size:26px;line-height:1;cursor:pointer;color:var(--muted);padding:0 4px}
+.foot{display:flex;gap:8px;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap}
+.foot .spacer{flex:1}
+.stagebar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:4px 0 6px;padding:10px;background:#f7f8f6;border-radius:8px}
+.stagebar span{font-size:13px;color:var(--muted);margin-right:4px}
+.history{list-style:none;padding:0;margin:0;font-size:14px;max-height:190px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.history li{padding:6px 10px;border-bottom:1px solid var(--line)}
+.history li:last-child{border-bottom:0}
+.history span{color:var(--muted);display:inline-block;min-width:100px}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c2420;color:#fff;padding:10px 16px;border-radius:10px;display:flex;gap:14px;align-items:center;z-index:30;font-size:14px;max-width:calc(100% - 28px);min-width:min(340px,calc(100% - 28px));justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast button{background:none;border:0;color:#9fe0bd;font:inherit;font-weight:700;cursor:pointer;padding:0}
+
+@media (max-width:700px){
+  header.top{padding:8px 12px;gap:8px}
+  nav.tabs{order:3;flex-basis:100%}
+  header.top>.btn{margin-left:auto}
+  main{padding:14px 12px 60px}
+  .grid2,.grid3{grid-template-columns:1fr}
+  input,select,textarea{font-size:16px!important} /* stops iPhones zooming in on focus */
+  .row{padding:10px 12px}
+  .li .right{margin-left:0;width:100%}
+}
+@media print{
+  header.top,.no-print,.actions,.toast,.modal,.backupbar,.hint,.tiles,.msg,.warnline{display:none!important}
+  body{background:#fff}
+  main{padding:0;max-width:none}
+  .row{break-inside:avoid;border:1px solid #888!important}
+  .check svg{display:none}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><strong id="bizName">Quote Board</strong><span id="todayLabel"></span><span><button type="button" class="linkbtn" id="syncState" data-act="account" role="status">Sign in to sync</button></span></div>
+  <nav class="tabs" aria-label="Views">
+    <button type="button" data-view="today">Today<span class="pill" id="dueCount" hidden></span></button>
+    <button type="button" data-view="pipeline">Pipeline</button>
+    <button type="button" data-view="jobs">Booked jobs</button>
+    <button type="button" data-view="all">All leads</button>
+    <button type="button" data-view="settings">Settings</button>
+  </nav>
+  <button type="button" class="btn primary" data-act="add">+ New enquiry</button>
+</header>
+<main id="main"></main>
+<div class="modal" id="modal" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ---------- constants ---------- */
+const KEY = 'quoteboard.v1';
+const SOURCES = ['Phone call','Facebook','Instagram','Google','Website','Referral','Repeat client','Saw a job we did','Other'];
+const LOST_REASONS = ['No reply','Price','Went with someone else','Timing, not this year','Changed their mind','Other'];
+const STAGES = [
+  {k:'new', t:'New enquiry', c:'blue'},
+  {k:'quoted', t:'Quoted', c:'amber'},
+  {k:'won', t:'Won', c:'green'},
+  {k:'lost', t:'Lost', c:''}
+];
+const STAGE_NAME = {new:'New enquiry', quoted:'Quoted', won:'Won', lost:'Lost'};
+const JOB_LABEL = {deposit:'Deposit paid', drawings:'Drawings done', materials:'Materials ordered', done:'Job finished'};
+const DEFAULT_TEMPLATES = [
+  "Hi {first}, it's {me} from {business}. I sent your deck quote through on {quoteday}. Is there anything in it that doesn't make sense?",
+  "Hi {first}, {me} here. If the size or the boards are the sticking point, I can price your deck a couple of different ways. Would it be a bad idea to run through it on a quick call?",
+  "Hi {first}, I'm locking in start dates for the next few weeks. Is it too early to talk about when your deck could go in?",
+  "Hi {first}, I haven't heard back about the deck, so I'm guessing the timing's not right. Have you given up on getting it built for now?"
+];
+const DEFAULTS = {business:'', me:'', gap:3, maxFollowUps:5, quoteWithin:2, reminderTime:'07:30', reminderDays:'MO,TU,WE,TH,FR,SA', lastBackup:''};
+const CHECK = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+/* ---------- helpers ---------- */
+const $ = sel => document.querySelector(sel);
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function uid(){ return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+function pl(n){ return n === 1 ? '' : 's'; }
+function iso(d){ return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function today(){ return iso(new Date()); }
+function parse(s){ const p = String(s).split('-').map(Number); return new Date(p[0], p[1]-1, p[2]); }
+function addDays(s, n){ const d = parse(s); d.setDate(d.getDate() + n); return iso(d); }
+function diff(a, b){ const A = parse(a), B = parse(b); return Math.round((Date.UTC(B.getFullYear(),B.getMonth(),B.getDate()) - Date.UTC(A.getFullYear(),A.getMonth(),A.getDate())) / 86400000); }
+function nice(s){ return s ? parse(s).toLocaleDateString('en-AU', {weekday:'short', day:'numeric', month:'short'}) : ''; }
+function longDay(s){ return parse(s).toLocaleDateString('en-AU', {weekday:'long', day:'numeric', month:'short'}); }
+function ago(s){
+  if (!s) return '';
+  const n = diff(s, today());
+  if (n === 0) return 'today';
+  if (n === 1) return 'yesterday';
+  if (n > 1) return n + ' days ago';
+  if (n === -1) return 'tomorrow';
+  return 'in ' + (-n) + ' days';
+}
+function money(n){ n = +n || 0; return n ? '$' + Math.round(n).toLocaleString('en-AU') : ''; }
+function sum(list){ return list.reduce((a, l) => a + (+l.quoteAmount || 0), 0); }
+/* invoices: money owing on a job is always invoiced less paid, never stored */
+function cash(n){ n = +n || 0; return '$' + n.toLocaleString('en-AU', {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2}); }
+function owing(l){ return Math.max(0, Math.round(((+l.invoiced || 0) - (+l.paid || 0)) * 100) / 100); }
+function owingLate(l){ return owing(l) > 0 && !!l.invoiceDue && l.invoiceDue < today(); }
+function sumOwing(list){ return Math.round(list.reduce((a, l) => a + owing(l), 0) * 100) / 100; }
+function first(l){ return (l.name || '').trim().split(/\s+/)[0] || 'They'; }
+function digits(p){ return String(p || '').replace(/[^\d+]/g, ''); }
+function tel(p){ return p ? '<a href="tel:' + digits(p) + '">' + esc(p) + '</a>' : ''; }
+
+/* ---------- data ---------- */
+function blank(){
+  return {id:uid(), name:'', phone:'', email:'', suburb:'', source:'', details:'', stage:'new',
+    enquiryDate:today(), siteVisit:'', quoteAmount:0, quoteDate:'', nextFollowUp:'', followUps:0, lastFollowUp:'',
+    wonDate:'', lostDate:'', lostReason:'', notes:'',
+    invoiceNo:'', invoiced:0, paid:0, invoiceDue:'',
+    job:{deposit:false, drawings:false, materials:false, startDate:'', done:false}, log:[]};
+}
+function normalise(l){
+  const out = Object.assign(blank(), l);
+  out.job = Object.assign(blank().job, l.job || {});
+  out.log = Array.isArray(l.log) ? l.log : [];
+  return out;
+}
+function freshSettings(over){
+  const s = Object.assign({}, DEFAULTS, over || {});
+  if (!Array.isArray(s.templates) || s.templates.length < 2) s.templates = DEFAULT_TEMPLATES.slice();
+  return s;
+}
+function load(){
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      if (s && Array.isArray(s.leads)) return {leads: s.leads.map(normalise), settings: freshSettings(s.settings)};
+    }
+  } catch (e) { console.warn(e); }
+  return {leads: [], settings: freshSettings()};
+}
+let state = load();
+let view = 'today';
+let undoStack = [];
+let search = '', stageFilter = 'all', showDoneJobs = false;
+let renderedDay = today();
+
+function save(){
+  try { localStorage.setItem(KEY, JSON.stringify(state)); }
+  catch (e) { alert('Could not save. This browser may be blocking storage. Go to Settings and download a backup now.'); }
+  scheduleSync();
+}
+function snap(){ undoStack.push(JSON.stringify(state)); if (undoStack.length > 30) undoStack.shift(); }
+function undo(){
+  const s = undoStack.pop(); if (!s) return;
+  state = JSON.parse(s); save(); render(); toast('Undone.');
+}
+function commit(msg){ save(); render(); if (msg) toast(msg, true); }
+function find(id){ return state.leads.find(l => l.id === id); }
+function logIt(l, text, tick, date){
+  l.log.unshift({date: date || today(), text: text, tick: !!tick});
+  l.log.sort((a, b) => b.date.localeCompare(a.date));
+}
+function isDue(l){ return l.stage === 'quoted' && l.nextFollowUp && l.nextFollowUp <= today(); }
+function nextFrom(date){ const n = addDays(date || today(), state.settings.gap); return n < today() ? today() : n; }
+function jobGaps(l){
+  const g = [];
+  if (!l.job.deposit) g.push('Deposit');
+  if (!l.job.drawings) g.push('Drawings');
+  if (!l.job.materials) g.push('Materials');
+  if (!l.job.startDate) g.push('Start date');
+  return g;
+}
+function newStatus(l){
+  const t = today(), w = state.settings.quoteWithin;
+  if (l.siteVisit) {
+    if (l.siteVisit === t) return {cls:'blue', text:'Site visit today', key:'1' + t};
+    if (l.siteVisit > t) return {cls:'', text:'Site visit ' + nice(l.siteVisit), key:'3' + l.siteVisit};
+    const due = addDays(l.siteVisit, w), late = diff(due, t);
+    if (late > 0) return {cls:'red', text:'Quote ' + late + ' day' + pl(late) + ' late', key:'0' + due};
+    return {cls:'amber', text: late === 0 ? 'Quote due today' : 'Quote due ' + nice(due), key:'2' + due};
+  }
+  const age = diff(l.enquiryDate, t);
+  if (age <= 0) return {cls:'blue', text:'New today. Book a site visit', key:'1' + t};
+  if (age > w) return {cls:'red', text:age + ' days, no site visit booked', key:'0' + l.enquiryDate};
+  return {cls:'amber', text:'No site visit booked yet', key:'2' + l.enquiryDate};
+}
+function stageTag(l){ const st = STAGES.find(s => s.k === l.stage); return '<span class="tag ' + st.c + '">' + st.t + '</span>'; }
+
+/* ---------- follow-up messages ---------- */
+function templateFor(l){
+  const T = state.settings.templates, n = l.followUps + 1, max = state.settings.maxFollowUps;
+  if (n >= max) return T[T.length - 1];
+  return T[Math.min(n - 1, T.length - 2)];
+}
+function fill(tpl, l){
+  const S = state.settings;
+  const map = {
+    first: (l.name || '').trim().split(/\s+/)[0] || 'there',
+    name: l.name || '',
+    me: S.me || '[your name]',
+    business: S.business || '[business name]',
+    quoteday: l.quoteDate ? longDay(l.quoteDate) : 'the other day',
+    amount: money(l.quoteAmount),
+    suburb: l.suburb || ''
+  };
+  return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+}
+function smsHref(l, msg){ return 'sms:' + digits(l.phone) + '?&body=' + encodeURIComponent(msg); }
+function mailHref(l, msg){ return 'mailto:' + String(l.email).replace(/[^\w.@+-]/g, '') + '?subject=' + encodeURIComponent('Your deck quote') + '&body=' + encodeURIComponent(msg); }
+
+/* ---------- render ---------- */
+function renderHeader(){
+  const t = today(), S = state.settings;
+  $('#todayLabel').textContent = parse(t).toLocaleDateString('en-AU', {weekday:'long', day:'numeric', month:'long'});
+  $('#bizName').textContent = S.business ? S.business + ' Quote Board' : 'Quote Board';
+  const n = state.leads.filter(isDue).length;
+  const p = $('#dueCount'); p.textContent = n; p.hidden = !n;
+  document.title = (n ? '(' + n + ') ' : '') + (S.business ? S.business + ' ' : '') + 'Quote Board';
+  document.querySelectorAll('nav.tabs [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+}
+function renderMain(){
+  const fn = {today:renderToday, pipeline:renderPipeline, jobs:renderJobs, all:renderAll, settings:renderSettings}[view];
+  $('#main').innerHTML = fn();
+  if (view === 'pipeline') bindDnD();
+}
+function render(){ renderedDay = today(); renderHeader(); renderMain(); }
+
+function tile(v, label, sub, alert){
+  return '<div class="tile' + (alert ? ' alert' : '') + '"><b>' + v + '</b><span>' + label + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
+}
+function section(title, n, sub, body, emptyText){
+  return '<section class="section"><h2>' + title + ' <span class="count">' + n + '</span></h2>' +
+    (sub ? '<p class="sub">' + sub + '</p>' : '') +
+    (body || '<p class="empty">' + emptyText + '</p>') + '</section>';
+}
+function backupBar(){
+  const S = state.settings;
+  if (!state.leads.some(l => !l.sample)) return '';
+  if (S.lastBackup && diff(S.lastBackup, today()) < 7) return '';
+  return '<div class="backupbar no-print"><span>' + (S.lastBackup ? 'Last backup was ' + ago(S.lastBackup) + '.' : 'No backup yet.') +
+    (signedIn() ? ' Save your own copy once a week.' : ' Everything lives in this browser only, so save a copy once a week.') + '</span><button type="button" class="btn small" data-act="backup">Download backup</button></div>';
+}
+
+/* Today */
+function welcome(){
+  return '<div class="welcome"><h1>Get the whiteboard into here</h1>' +
+    '<p>Add every quote that\'s out right now, then every new enquiry as it comes in. About 20 seconds each. From then on this page tells you who to chase every morning.</p>' +
+    '<ol><li>Hit <b>New enquiry</b>. For a quote that\'s already out, pick <b>Quote already sent</b> and put in the date you sent it.</li>' +
+    '<li>Booked jobs waiting on drawings go in the same way. Pick <b>Already booked</b>.</li>' +
+    '<li>Open this page each morning and work the Today list top to bottom. Tick each one off.</li></ol>' +
+    '<div class="actions"><button type="button" class="btn primary" data-act="add">+ New enquiry</button>' +
+    '<button type="button" class="btn" data-act="sample">Try it with sample leads first</button></div></div>';
+}
+function dueRow(l){
+  const t = today(), S = state.settings, late = diff(l.nextFollowUp, t), n = l.followUps + 1, max = S.maxFollowUps;
+  const msg = fill(templateFor(l), l);
+  const status = late > 0 ? '<span class="tag red">' + late + ' day' + pl(late) + ' overdue</span>' : '<span class="tag amber">Due today</span>';
+  return '<div class="row ' + (late > 0 ? 'overdue' : 'due') + '">' +
+    '<button type="button" class="check" data-act="followed" data-id="' + l.id + '" title="Done: followed up" aria-label="Mark ' + esc(l.name) + ' followed up">' + CHECK + '</button>' +
+    '<div class="body">' +
+      '<div class="top"><div><span class="name" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</span> <span class="meta">' + esc(l.suburb) + '</span></div><b>' + money(l.quoteAmount) + '</b></div>' +
+      '<div class="meta">Quoted ' + ago(l.quoteDate) + ' (' + nice(l.quoteDate) + ') · Follow-up ' + n + ' of ' + max + ' ' + status + '</div>' +
+      (n >= max ? '<div class="warnline">This is the last one. No answer after this? Mark it Lost so it stops taking up your morning.</div>' : '') +
+      '<div class="meta" style="margin-top:6px">' + (l.phone ? 'Call ' + tel(l.phone) + '. No answer? Send this:' : 'Send this:') + '</div>' +
+      '<div class="msg">' + esc(msg) + '</div>' +
+      '<div class="actions">' +
+        (l.phone ? '<a class="btn small" href="' + esc(smsHref(l, msg)) + '">Text it</a>' : '') +
+        '<button type="button" class="btn small" data-act="copy" data-id="' + l.id + '">Copy text</button>' +
+        (l.email ? '<a class="btn small" href="' + esc(mailHref(l, msg)) + '">Email it</a>' : '') +
+        '<span class="spacer"></span>' +
+        '<button type="button" class="btn small primary" data-act="followed" data-id="' + l.id + '">Done. Next one ' + nice(addDays(t, S.gap)) + '</button>' +
+        '<button type="button" class="btn small" data-act="snooze" data-id="' + l.id + '">Push back</button>' +
+        '<button type="button" class="btn small" data-act="won" data-id="' + l.id + '">Won</button>' +
+        '<button type="button" class="btn small" data-act="lost" data-id="' + l.id + '">Lost</button>' +
+      '</div>' +
+    '</div></div>';
+}
+function newRow(l, u){
+  return '<div class="row ' + (u.cls === 'red' ? 'overdue' : u.cls === 'amber' ? 'due' : '') + '">' +
+    '<button type="button" class="check" data-act="quote" data-id="' + l.id + '" title="Quote sent" aria-label="Mark quote sent for ' + esc(l.name) + '">' + CHECK + '</button>' +
+    '<div class="body">' +
+      '<div class="top"><div><span class="name" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</span> <span class="meta">' + esc(l.suburb) + '</span></div><span class="tag ' + u.cls + '">' + esc(u.text) + '</span></div>' +
+      '<div class="meta">Enquired ' + ago(l.enquiryDate) + (l.source ? ' · ' + esc(l.source) : '') + (l.phone ? ' · ' + tel(l.phone) : '') + '</div>' +
+      (l.details ? '<div class="details">' + esc(l.details) + '</div>' : '') +
+      '<div class="actions">' +
+        '<button type="button" class="btn small primary" data-act="quote" data-id="' + l.id + '">Quote sent</button>' +
+        '<button type="button" class="btn small" data-act="visit" data-id="' + l.id + '">' + (l.siteVisit ? 'Move site visit' : 'Book site visit') + '</button>' +
+        '<button type="button" class="btn small" data-act="lost" data-id="' + l.id + '">Not going ahead</button>' +
+      '</div>' +
+    '</div></div>';
+}
+function jobChips(l){
+  return ['deposit','drawings','materials'].map(k =>
+    '<label class="chip' + (l.job[k] ? ' on' : '') + '"><input type="checkbox" data-job="' + k + '" data-id="' + l.id + '"' + (l.job[k] ? ' checked' : '') + '> ' + JOB_LABEL[k] + '</label>'
+  ).join('') +
+  '<label class="chip date">Start date <input type="date" data-jobdate="1" data-id="' + l.id + '" value="' + esc(l.job.startDate) + '"></label>';
+}
+function jobRow(l){
+  const g = jobGaps(l);
+  return '<div class="row"><div class="body">' +
+    '<div class="top"><div><span class="name" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</span> <span class="meta">' + esc(l.suburb) + '</span></div><b>' + money(l.quoteAmount) + '</b></div>' +
+    '<div class="meta">Won ' + ago(l.wonDate) + ' · Still to do: ' + g.join(', ').toLowerCase() + '</div>' +
+    '<div class="chips">' + jobChips(l) + '</div>' +
+  '</div></div>';
+}
+function renderToday(){
+  const t = today(), L = state.leads, S = state.settings;
+  if (!L.length) return welcome();
+  const due = L.filter(isDue).sort((a, b) => a.nextFollowUp.localeCompare(b.nextFollowUp) || (b.quoteAmount - a.quoteAmount));
+  const fresh = L.filter(l => l.stage === 'new').map(l => ({l: l, u: newStatus(l)})).sort((a, b) => a.u.key.localeCompare(b.u.key));
+  const jobs = L.filter(l => l.stage === 'won' && !l.job.done && jobGaps(l).length)
+    .sort((a, b) => (a.job.startDate || '9999').localeCompare(b.job.startDate || '9999') || a.wonDate.localeCompare(b.wonDate));
+  const week = addDays(t, 7);
+  const soon = L.filter(l => l.stage === 'quoted' && l.nextFollowUp > t && l.nextFollowUp <= week).sort((a, b) => a.nextFollowUp.localeCompare(b.nextFollowUp));
+  const done = [];
+  L.forEach(l => l.log.forEach(e => { if (e.date === t && e.tick) done.push({l: l, e: e}); }));
+  const overdue = due.filter(l => l.nextFollowUp < t).length;
+  const urgentNew = fresh.filter(x => x.u.cls === 'red').length;
+  const quoted = L.filter(l => l.stage === 'quoted');
+  const open = L.filter(l => l.stage === 'won' && !l.job.done);
+
+  let h = backupBar();
+  h += '<div class="viewhead"><div><h1>Today</h1><p class="sub" style="margin:0">Work it top to bottom. Tick each one off as you go.</p></div>' +
+       '<button type="button" class="btn small no-print" data-act="print">Print this list</button></div>';
+  h += '<div class="tiles">' +
+    tile(due.length, 'Follow-ups due', overdue ? overdue + ' overdue' : '', overdue > 0) +
+    tile(fresh.length, 'New enquiries', urgentNew ? urgentNew + ' waiting too long' : '', urgentNew > 0) +
+    tile(open.filter(l => !l.job.drawings).length, 'Jobs waiting on drawings') +
+    tile(open.filter(l => !l.job.materials).length, 'Materials to order') +
+    tile(money(sum(quoted)) || '$0', 'In quotes out', quoted.length + ' quote' + pl(quoted.length)) +
+  '</div>';
+  if (due.length && (!S.me || !S.business)) {
+    h += '<p class="hint no-print">Put your name and business name in <button type="button" class="linkbtn" data-view="settings">Settings</button> so the texts below read right.</p>';
+  }
+  h += section('Follow-ups due', due.length,
+    'Call first. No answer? Send the text. Tick it off and the next follow-up books itself in ' + S.gap + ' day' + pl(S.gap) + '.',
+    due.map(dueRow).join(''), 'No quotes to chase today.');
+  h += section('New enquiries', fresh.length,
+    'Book the site visit, then get the quote out within ' + S.quoteWithin + ' day' + pl(S.quoteWithin) + '. Tick it when the quote\'s gone.',
+    fresh.map(x => newRow(x.l, x.u)).join(''), 'No new enquiries waiting.');
+  h += section('Booked jobs to move', jobs.length,
+    'Won jobs still waiting on a deposit, drawings, materials or a start date.',
+    jobs.map(jobRow).join(''), 'Every booked job is set.');
+  if (soon.length) {
+    h += section('Coming up this week', soon.length, '',
+      '<div class="list">' + soon.map(l =>
+        '<div class="li"><span class="when">' + nice(l.nextFollowUp) + '</span><span class="name" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</span>' +
+        '<span class="meta">' + esc(l.suburb) + '</span><span class="right">' + money(l.quoteAmount) + ' · follow-up ' + (l.followUps + 1) + '</span></div>'
+      ).join('') + '</div>', '');
+  }
+  h += section('Done today', done.length, '',
+    done.length ? '<div class="list">' + done.map(x =>
+      '<div class="li"><span class="tick">' + CHECK + '</span><span class="name" data-act="open" data-id="' + x.l.id + '">' + esc(x.l.name) + '</span><span class="meta">' + esc(x.e.text) + '</span></div>'
+    ).join('') + '</div>' : '', 'Nothing ticked off yet.');
+  return h;
+}
+
+/* Pipeline */
+function card(l){
+  const t = today();
+  let line = '';
+  if (l.stage === 'new') { const u = newStatus(l); line = '<span class="tag ' + u.cls + '">' + esc(u.text) + '</span>'; }
+  if (l.stage === 'quoted') {
+    const late = diff(l.nextFollowUp, t);
+    line = '<div class="meta">Quoted ' + ago(l.quoteDate) + ' · ' + l.followUps + ' follow-up' + pl(l.followUps) + '</div>' +
+      (late > 0 ? '<span class="tag red">Follow-up ' + late + ' day' + pl(late) + ' overdue</span>'
+       : late === 0 ? '<span class="tag amber">Follow up today</span>'
+       : '<span class="tag">Next follow-up ' + nice(l.nextFollowUp) + '</span>');
+  }
+  if (l.stage === 'won') {
+    const g = jobGaps(l);
+    line = g.length ? '<span class="tag amber">Waiting on ' + g.join(', ').toLowerCase() + '</span>'
+      : '<span class="tag green">All set' + (l.job.startDate ? ', starts ' + nice(l.job.startDate) : '') + '</span>';
+  }
+  if (l.stage === 'lost') line = '<div class="meta">' + esc(l.lostReason || 'No reason given') + ' · ' + nice(l.lostDate) + '</div>';
+  return '<div class="card" draggable="true" data-act="open" data-id="' + l.id + '">' +
+    '<div class="ctop"><b>' + esc(l.name) + '</b><span>' + money(l.quoteAmount) + '</span></div>' +
+    '<div class="meta">' + esc(l.suburb) + '</div>' + line + '</div>';
+}
+function renderPipeline(){
+  const t = today(), L = state.leads, since = addDays(t, -90), month = t.slice(0, 7);
+  const quoted = L.filter(l => l.stage === 'quoted');
+  const won90 = L.filter(l => l.stage === 'won' && l.wonDate >= since);
+  const lost90 = L.filter(l => l.stage === 'lost' && l.lostDate >= since);
+  const decided = won90.length + lost90.length;
+  const rate = decided ? Math.round(100 * won90.length / decided) + '%' : 'None yet';
+  const noReply = lost90.filter(l => /^No reply/i.test(l.lostReason)).length;
+  const wonMonth = L.filter(l => l.stage === 'won' && (l.wonDate || '').slice(0, 7) === month);
+  const speeds = won90.filter(l => l.quoteDate && l.wonDate).map(l => Math.max(0, diff(l.quoteDate, l.wonDate)));
+  const avg = speeds.length ? Math.round(speeds.reduce((a, b) => a + b, 0) / speeds.length) : null;
+
+  let h = backupBar() + '<div class="viewhead"><div><h1>Pipeline</h1><p class="sub" style="margin:0">Drag a card to move it along. Click a card to open it.</p></div></div>';
+  h += '<div class="tiles">' +
+    tile(money(sum(quoted)) || '$0', 'In quotes out', quoted.length + ' quote' + pl(quoted.length)) +
+    tile(rate, 'Win rate, last 90 days', decided ? won90.length + ' won, ' + lost90.length + ' lost' : '') +
+    tile(noReply, 'Lost to no reply, last 90 days', 'The number this board is here to shrink', noReply > 0) +
+    tile(money(sum(wonMonth)) || '$0', 'Won this month', wonMonth.length + ' job' + pl(wonMonth.length)) +
+    tile(avg == null ? 'None yet' : avg + ' day' + pl(avg), 'Quote to yes, on average') +
+  '</div>';
+  const cols = STAGES.map(st => {
+    let items = L.filter(l => l.stage === st.k);
+    if (st.k === 'new') items.sort((a, b) => newStatus(a).key.localeCompare(newStatus(b).key));
+    if (st.k === 'quoted') items.sort((a, b) => (a.nextFollowUp || '').localeCompare(b.nextFollowUp || ''));
+    if (st.k === 'won') { items = items.filter(l => !l.job.done); items.sort((a, b) => b.wonDate.localeCompare(a.wonDate)); }
+    if (st.k === 'lost') { items = items.filter(l => (l.lostDate || '') >= addDays(t, -60)); items.sort((a, b) => b.lostDate.localeCompare(a.lostDate)); }
+    return '<div class="col" data-stage="' + st.k + '"><h3><span>' + st.t + ' <span class="count">' + items.length + '</span></span><span class="meta">' + money(sum(items)) + '</span></h3>' +
+      (items.map(card).join('') || '<p class="empty">Drop cards here</p>') +
+      (st.k === 'won' ? '<p class="foot-note">Finished jobs are on the Booked jobs tab.</p>' : '') +
+      (st.k === 'lost' ? '<p class="foot-note">Last 60 days. Older ones are on All leads.</p>' : '') +
+    '</div>';
+  }).join('');
+  return h + '<div class="board">' + cols + '</div>';
+}
+function bindDnD(){
+  document.querySelectorAll('.card[draggable]').forEach(c => {
+    c.addEventListener('dragstart', e => { e.dataTransfer.setData('text/plain', c.dataset.id); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); });
+    c.addEventListener('dragend', () => c.classList.remove('dragging'));
+  });
+  document.querySelectorAll('.col').forEach(col => {
+    col.addEventListener('dragover', e => { e.preventDefault(); col.classList.add('over'); });
+    col.addEventListener('dragleave', e => { if (!col.contains(e.relatedTarget)) col.classList.remove('over'); });
+    col.addEventListener('drop', e => {
+      e.preventDefault(); col.classList.remove('over');
+      const l = find(e.dataTransfer.getData('text/plain'));
+      if (l) moveTo(l, col.dataset.stage);
+    });
+  });
+}
+function moveTo(l, stage){
+  if (l.stage === stage) return;
+  if (stage === 'quoted') return quoteModal(l);
+  if (stage === 'won') return wonModal(l);
+  if (stage === 'lost') return lostModal(l);
+  if (stage === 'new') {
+    if (!confirm('Move ' + l.name + ' back to New enquiry? Their follow-ups will stop.')) return;
+    snap(); l.stage = 'new'; l.nextFollowUp = ''; logIt(l, 'Moved back to New enquiry');
+    commit(first(l) + ' is back in New enquiry.');
+  }
+}
+
+/* Booked jobs */
+function invoiceCells(l){
+  if (!(+l.invoiced)) return '<td></td><td>' + (+l.paid ? cash(l.paid) : '') + '</td><td></td>';
+  const o = owing(l);
+  return '<td>' + cash(l.invoiced) + '</td><td>' + cash(l.paid) + '</td><td>' +
+    (o ? '<span class="tag ' + (owingLate(l) ? 'red' : 'amber') + '">' + cash(o) + (owingLate(l) ? ' overdue' : '') + '</span>' : '<span class="tag green">Paid</span>') + '</td>';
+}
+function renderJobs(){
+  const all = state.leads.filter(l => l.stage === 'won');
+  const open = all.filter(l => !l.job.done);
+  const late = all.filter(owingLate);
+  const list = all.filter(l => showDoneJobs || !l.job.done)
+    .sort((a, b) => (a.job.done - b.job.done) || (a.job.startDate || '9999').localeCompare(b.job.startDate || '9999') || a.wonDate.localeCompare(b.wonDate));
+  let h = '<div class="viewhead"><div><h1>Booked jobs</h1><p class="sub" style="margin:0">Every job you\'ve won, until it\'s built. Tick things off as they happen.</p></div>' +
+    '<label class="toggle"><input type="checkbox" data-toggle="showDoneJobs"' + (showDoneJobs ? ' checked' : '') + '> Show finished jobs</label></div>';
+  h += '<div class="tiles">' +
+    tile(open.length, 'Jobs booked', money(sum(open))) +
+    tile(cash(sumOwing(all)), 'Owing on invoices', late.length ? cash(sumOwing(late)) + ' overdue' : '', late.length > 0) +
+    tile(open.filter(l => !l.job.deposit).length, 'Waiting on a deposit', '', open.some(l => !l.job.deposit)) +
+    tile(open.filter(l => !l.job.drawings).length, 'Waiting on drawings') +
+    tile(open.filter(l => !l.job.materials).length, 'Materials to order') +
+    tile(open.filter(l => !l.job.startDate).length, 'No start date yet') +
+  '</div>';
+  if (!list.length) return h + '<p class="empty">No booked jobs yet. When you mark a quote Won it lands here.</p>';
+  h += '<div class="tablewrap"><table><thead><tr><th>Client</th><th>Suburb</th><th>Value</th><th>Invoiced</th><th>Paid</th><th>Owing</th><th>Won</th><th class="c">Deposit</th><th class="c">Drawings</th><th class="c">Materials ordered</th><th>Start date</th><th class="c">Finished</th></tr></thead><tbody>' +
+    list.map(l =>
+      '<tr><td><span class="name" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</span></td><td>' + esc(l.suburb) + '</td><td>' + money(l.quoteAmount) + '</td>' + invoiceCells(l) + '<td>' + nice(l.wonDate) + '</td>' +
+      ['deposit','drawings','materials'].map(k => '<td class="c"><input type="checkbox" data-job="' + k + '" data-id="' + l.id + '"' + (l.job[k] ? ' checked' : '') + ' aria-label="' + JOB_LABEL[k] + '"></td>').join('') +
+      '<td><input type="date" data-jobdate="1" data-id="' + l.id + '" value="' + esc(l.job.startDate) + '" aria-label="Start date"></td>' +
+      '<td class="c"><input type="checkbox" data-job="done" data-id="' + l.id + '"' + (l.job.done ? ' checked' : '') + ' aria-label="Job finished"></td></tr>'
+    ).join('') + '</tbody></table></div>';
+  return h;
+}
+
+/* All leads */
+function allTable(){
+  const q = search.trim().toLowerCase();
+  const rows = state.leads.filter(l =>
+    (stageFilter === 'all' || l.stage === stageFilter) &&
+    (!q || [l.name, l.phone, l.email, l.suburb, l.details, l.notes, l.source, l.lostReason].join(' ').toLowerCase().includes(q))
+  ).sort((a, b) => b.enquiryDate.localeCompare(a.enquiryDate));
+  if (!rows.length) return '<p class="empty">' + (state.leads.length ? 'Nothing matches.' : 'No leads yet.') + '</p>';
+  return '<div class="tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Suburb</th><th>Stage</th><th>Enquired</th><th>Quote</th><th>Next follow-up</th><th>Source</th></tr></thead><tbody>' +
+    rows.map(l =>
+      '<tr data-act="open" data-id="' + l.id + '"><td><b>' + esc(l.name) + '</b></td><td>' + esc(l.phone) + '</td><td>' + esc(l.suburb) + '</td><td>' + stageTag(l) + '</td><td>' + nice(l.enquiryDate) + '</td><td>' + money(l.quoteAmount) + '</td><td>' + (l.stage === 'quoted' ? nice(l.nextFollowUp) : '') + '</td><td>' + esc(l.source) + '</td></tr>'
+    ).join('') + '</tbody></table></div>';
+}
+function renderAll(){
+  return '<div class="viewhead"><div><h1>All leads</h1><p class="sub" style="margin:0">' + state.leads.length + ' in total. Click one to open it.</p></div>' +
+    '<button type="button" class="btn" data-act="csv">Export to a spreadsheet</button></div>' +
+    '<div class="filters"><input id="search" type="search" placeholder="Search name, phone, suburb, notes" value="' + esc(search) + '">' +
+    '<select id="stageFilter"><option value="all">All stages</option>' + STAGES.map(s => '<option value="' + s.k + '"' + (stageFilter === s.k ? ' selected' : '') + '>' + s.t + '</option>').join('') + '</select></div>' +
+    '<div id="allTable">' + allTable() + '</div>';
+}
+
+/* Settings */
+function renderSettings(){
+  const S = state.settings, T = S.templates;
+  const hasSample = state.leads.some(l => l.sample);
+  const days = [['MO,TU,WE,TH,FR','Weekdays'],['MO,TU,WE,TH,FR,SA','Monday to Saturday'],['MO,TU,WE,TH,FR,SA,SU','Every day']];
+  return '<div class="narrow"><div class="viewhead"><div><h1>Settings</h1></div></div>' +
+  accountPanel() +
+  '<section class="panel"><h2>Your details</h2><p class="sub">These go into the follow-up texts.</p><div class="grid2">' +
+    '<label>Your first name<input data-setting="me" value="' + esc(S.me) + '" placeholder="e.g. Dave"></label>' +
+    '<label>Business name<input data-setting="business" value="' + esc(S.business) + '" placeholder="e.g. Coastal Decking"></label></div></section>' +
+  '<section class="panel"><h2>Follow-up rules</h2><div class="grid3">' +
+    '<label>Follow up every (days)<input type="number" min="1" max="30" data-setting="gap" value="' + S.gap + '"></label>' +
+    '<label>Follow-ups before you call it<input type="number" min="1" max="20" data-setting="maxFollowUps" value="' + S.maxFollowUps + '"></label>' +
+    '<label>Quote within (days of the visit)<input type="number" min="0" max="30" data-setting="quoteWithin" value="' + S.quoteWithin + '"></label></div>' +
+    '<p class="sub" style="margin:0">A new gap kicks in from the next follow-up you tick. Ones already booked keep their date.</p></section>' +
+  '<section class="panel"><h2>Follow-up texts</h2><p class="sub">Each follow-up gets its own text. The last box goes with the final follow-up. Fill-ins: {first} {me} {business} {quoteday} {amount} {suburb}</p>' +
+    T.map((tp, i) => {
+      const lab = i === T.length - 1 ? 'Last follow-up' : 'Follow-up ' + (i + 1) + (i === T.length - 2 ? ' (and any after it, before the last)' : '');
+      return '<label>' + lab + '<textarea data-template="' + i + '">' + esc(tp) + '</textarea></label>';
+    }).join('') +
+    '<button type="button" class="btn small" data-act="resetTemplates">Put the original texts back</button></section>' +
+  '<section class="panel"><h2>Morning reminder on your phone</h2><p class="sub">Downloads a repeating calendar event. Open the file and add it to your phone or computer calendar. It pings you to open this page and work the list.</p><div class="grid2">' +
+    '<label>Time<input type="time" data-setting="reminderTime" value="' + esc(S.reminderTime) + '"></label>' +
+    '<label>Days<select data-setting="reminderDays">' + days.map(d => '<option value="' + d[0] + '"' + (S.reminderDays === d[0] ? ' selected' : '') + '>' + d[1] + '</option>').join('') + '</select></label></div>' +
+    '<button type="button" class="btn" data-act="ics">Download the reminder</button></section>' +
+  '<section class="panel"><h2>Backups</h2><p class="sub">' + (signedIn() ? 'Your board is in the cloud and on this device. A mistake syncs everywhere too, so still download a backup every Friday.' : 'Everything saves in this browser on this device, nowhere else. Clearing your browser data wipes it. Download a backup every Friday and keep it somewhere safe.') + '</p>' +
+    '<p class="meta">Last backup: ' + (S.lastBackup ? nice(S.lastBackup) + ' (' + ago(S.lastBackup) + ')' : 'never') + '</p>' +
+    '<div class="actions"><button type="button" class="btn primary" data-act="backup">Download backup</button>' +
+    '<label class="btn">Restore from a backup<input type="file" id="restoreFile" accept=".json,application/json" hidden></label>' +
+    '<button type="button" class="btn" data-act="csv">Export to a spreadsheet (CSV)</button></div></section>' +
+  '<section class="panel"><h2>Sample leads</h2><p class="sub">For a test drive. Sample leads are marked so you can clear them out without touching your real ones.</p><div class="actions">' +
+    (hasSample ? '<button type="button" class="btn" data-act="unsample">Remove the sample leads</button>' : '<button type="button" class="btn" data-act="sample">Load sample leads</button>') +
+    '<span class="spacer"></span><button type="button" class="btn danger" data-act="wipe">Delete everything</button></div></section>' +
+  '</div>';
+}
+
+/* ---------- modals ---------- */
+function head(title){ return '<div class="sheet-head"><h2>' + title + '</h2><button type="button" class="x" data-act="close" aria-label="Close">&times;</button></div>'; }
+function foot(label){ return '<div class="foot"><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">' + label + '</button></div>'; }
+function openModal(html, mount){
+  const sheet = $('#sheet');
+  sheet.innerHTML = html;
+  $('#modal').hidden = false;
+  document.body.classList.add('noscroll');
+  if (mount) mount(sheet);
+  const f = sheet.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]),textarea,select');
+  if (f) f.focus();
+}
+function closeModal(){ $('#modal').hidden = true; $('#sheet').innerHTML = ''; document.body.classList.remove('noscroll'); }
+function modalOpen(){ return !$('#modal').hidden; }
+function selectBox(name, opts, val){
+  const list = val && opts.indexOf(val) < 0 ? opts.concat([val]) : opts;
+  return '<select name="' + name + '"><option value=""></option>' + list.map(o => '<option' + (o === val ? ' selected' : '') + '>' + esc(o) + '</option>').join('') + '</select>';
+}
+
+function addModal(){
+  const t = today();
+  openModal(head('New enquiry') +
+  '<form id="af" autocomplete="off"><div class="grid2">' +
+    '<label>Name<input name="name" required placeholder="e.g. Dave Morrison"></label>' +
+    '<label>Phone<input name="phone" type="tel" placeholder="04xx xxx xxx"></label>' +
+    '<label>Email<input name="email" type="email"></label>' +
+    '<label>Suburb or address<input name="suburb"></label>' +
+    '<label>Where they found you' + selectBox('source', SOURCES, '') + '</label>' +
+    '<label>Date they got in touch<input type="date" name="enquiryDate" value="' + t + '"></label></div>' +
+    '<label>What they want<textarea name="details" placeholder="Size, timber or composite, height off the ground, stairs, when they want it by"></textarea></label>' +
+    '<p class="label">Where is it up to?</p><div class="seg">' +
+      '<label><input type="radio" name="stage" value="new" checked> New enquiry</label>' +
+      '<label><input type="radio" name="stage" value="quoted"> Quote already sent</label>' +
+      '<label><input type="radio" name="stage" value="won"> Already booked</label></div>' +
+    '<div data-show="new"><label>Site visit (if booked)<input type="date" name="siteVisit"></label></div>' +
+    '<div data-show="quoted" hidden><div class="grid2">' +
+      '<label>Quote amount ($)<input type="number" name="qAmount" min="0" step="1"></label>' +
+      '<label>Date you sent it<input type="date" name="qDate" value="' + t + '"></label>' +
+      '<label>Follow-ups already done<input type="number" name="qDone" min="0" value="0"></label>' +
+      '<label>Last time you chased them (if you know)<input type="date" name="qLast"></label></div><p class="sub" id="qHint"></p></div>' +
+    '<div data-show="won" hidden><div class="grid2">' +
+      '<label>Price ($)<input type="number" name="wAmount" min="0" step="1"></label>' +
+      '<label>Date they said yes<input type="date" name="wDate" value="' + t + '"></label>' +
+      '<label>Start date (if set)<input type="date" name="wStart"></label></div>' +
+      '<div class="checks"><label><input type="checkbox" name="wDeposit"> Deposit paid</label><label><input type="checkbox" name="wDrawings"> Drawings done</label><label><input type="checkbox" name="wMaterials"> Materials ordered</label></div></div>' +
+    '<div class="foot"><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn" id="saveAgain">Save and add another</button><button class="btn primary">Save</button></div>' +
+  '</form>', root => {
+    const f = root.querySelector('#af');
+    let again = false;
+    root.querySelector('#saveAgain').addEventListener('click', () => { again = true; });
+    const hint = () => { const base = f.elements.qLast.value || f.elements.qDate.value || t; root.querySelector('#qHint').textContent = 'Its next follow-up will be ' + nice(nextFrom(base)) + '.'; };
+    const sync = () => { const st = f.elements.stage.value; root.querySelectorAll('[data-show]').forEach(d => { d.hidden = d.dataset.show !== st; }); hint(); };
+    f.addEventListener('change', e => { if (e.target.name === 'stage') sync(); else hint(); });
+    sync();
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const v = n => (f.elements[n].value || '').trim();
+      const l = blank();
+      l.name = v('name'); l.phone = v('phone'); l.email = v('email'); l.suburb = v('suburb'); l.source = v('source'); l.details = v('details');
+      l.enquiryDate = v('enquiryDate') || t;
+      const st = f.elements.stage.value;
+      // an old quote or job can't have come in after it was quoted or won
+      const earliest = st === 'quoted' ? (v('qDate') || t) : st === 'won' ? (v('wDate') || t) : '';
+      if (earliest && l.enquiryDate > earliest) l.enquiryDate = earliest;
+      logIt(l, 'Enquiry in' + (l.source ? ' (' + l.source + ')' : ''), false, l.enquiryDate);
+      if (st === 'new') {
+        l.siteVisit = v('siteVisit');
+        if (l.siteVisit) logIt(l, 'Site visit booked for ' + nice(l.siteVisit), true);
+      }
+      if (st === 'quoted') {
+        l.stage = 'quoted'; l.quoteAmount = +v('qAmount') || 0; l.quoteDate = v('qDate') || t;
+        l.followUps = Math.max(0, parseInt(v('qDone'), 10) || 0); l.lastFollowUp = v('qLast');
+        l.nextFollowUp = nextFrom(l.lastFollowUp || l.quoteDate);
+        logIt(l, 'Quote sent: ' + money(l.quoteAmount), l.quoteDate === t, l.quoteDate);
+        if (l.followUps) logIt(l, l.followUps + ' follow-up' + pl(l.followUps) + ' done before the board', false, l.lastFollowUp || l.quoteDate);
+      }
+      if (st === 'won') {
+        l.stage = 'won'; l.quoteAmount = +v('wAmount') || 0; l.wonDate = v('wDate') || t; l.job.startDate = v('wStart');
+        l.job.deposit = f.elements.wDeposit.checked; l.job.drawings = f.elements.wDrawings.checked; l.job.materials = f.elements.wMaterials.checked;
+        logIt(l, 'Won: ' + money(l.quoteAmount), l.wonDate === t, l.wonDate);
+      }
+      snap(); state.leads.push(l); save(); render();
+      toast('Saved ' + l.name + '.', true);
+      if (again) addModal(); else closeModal();
+    });
+  });
+}
+
+function quoteModal(l){
+  const t = today();
+  openModal(head('Quote sent: ' + esc(l.name)) +
+  '<form id="qf"><div class="grid2">' +
+    '<label>Quote amount ($)<input name="amount" type="number" min="0" step="1" value="' + (l.quoteAmount || '') + '" placeholder="e.g. 18400"></label>' +
+    '<label>Date sent<input type="date" name="date" value="' + (l.stage !== 'new' && l.quoteDate ? l.quoteDate : t) + '" required></label></div>' +
+    '<label>Note (optional)<input name="note" placeholder="e.g. priced Merbau and composite"></label>' +
+    '<p class="sub" id="qnext"></p>' + foot('Save') + '</form>', root => {
+    const f = root.querySelector('#qf');
+    const upd = () => { root.querySelector('#qnext').textContent = 'First follow-up: ' + nice(nextFrom(f.elements.date.value)) + '. It will show up on your Today list.'; };
+    f.elements.date.addEventListener('change', upd); upd();
+    f.addEventListener('submit', e => {
+      e.preventDefault(); snap();
+      const was = l.stage, note = f.elements.note.value.trim();
+      l.stage = 'quoted'; l.quoteAmount = +f.elements.amount.value || 0; l.quoteDate = f.elements.date.value || t;
+      if (was === 'new') l.followUps = 0;
+      l.nextFollowUp = nextFrom(was === 'new' ? l.quoteDate : t);
+      l.wonDate = ''; l.lostDate = ''; l.lostReason = '';
+      logIt(l, (was === 'new' ? 'Quote sent: ' : 'Back to quoted: ') + money(l.quoteAmount) + (note ? ' (' + note + ')' : ''), true);
+      closeModal(); commit(first(l) + ' moved to Quoted. First follow-up ' + nice(l.nextFollowUp) + '.');
+    });
+  });
+}
+
+function wonModal(l){
+  const t = today();
+  openModal(head('Won: ' + esc(l.name)) +
+  '<form id="wf"><div class="grid2">' +
+    '<label>Final price ($)<input name="amount" type="number" min="0" step="1" value="' + (l.quoteAmount || '') + '"></label>' +
+    '<label>Date they said yes<input type="date" name="date" value="' + t + '" required></label>' +
+    '<label>Start date (if set)<input type="date" name="start" value="' + esc(l.job.startDate) + '"></label></div>' +
+    '<div class="checks"><label><input type="checkbox" name="deposit"' + (l.job.deposit ? ' checked' : '') + '> Deposit paid</label></div>' +
+    '<p class="sub">It moves to Booked jobs. Deposit, drawings, materials and start date stay on your Today list until they\'re ticked.</p>' +
+    foot('Mark as won') + '</form>', root => {
+    const f = root.querySelector('#wf');
+    f.addEventListener('submit', e => {
+      e.preventDefault(); snap();
+      l.stage = 'won'; l.quoteAmount = +f.elements.amount.value || l.quoteAmount || 0; l.wonDate = f.elements.date.value || t;
+      l.job.startDate = f.elements.start.value; l.job.deposit = f.elements.deposit.checked;
+      l.nextFollowUp = ''; l.lostDate = ''; l.lostReason = '';
+      logIt(l, 'Won: ' + money(l.quoteAmount), true);
+      closeModal(); commit('Nice one. ' + first(l) + ' is a booked job.');
+    });
+  });
+}
+
+function lostModal(l){
+  const pre = l.stage === 'quoted' && l.followUps >= Math.min(3, state.settings.maxFollowUps) ? 'No reply' : '';
+  openModal(head('Not going ahead: ' + esc(l.name)) +
+  '<form id="lf"><p class="sub">Why? Knowing this is how you win more of the next ones.</p><div class="seg">' +
+    LOST_REASONS.map(r => '<label><input type="radio" name="reason" value="' + esc(r) + '"' + (r === pre ? ' checked' : '') + ' required> ' + esc(r) + '</label>').join('') + '</div>' +
+    '<label>Anything else (optional)<input name="note" placeholder="e.g. went with a cheaper builder"></label>' +
+    foot('Mark as lost') + '</form>', root => {
+    const f = root.querySelector('#lf');
+    f.addEventListener('submit', e => {
+      e.preventDefault(); snap();
+      const r = f.elements.reason.value, n = f.elements.note.value.trim();
+      l.stage = 'lost'; l.lostReason = r + (n ? ': ' + n : ''); l.lostDate = today(); l.nextFollowUp = '';
+      logIt(l, 'Lost: ' + l.lostReason, true);
+      closeModal(); commit(first(l) + ' moved to Lost.');
+    });
+  });
+}
+
+function snoozeModal(l){
+  const t = today();
+  const opts = [[3,'3 days'],[7,'1 week'],[14,'2 weeks'],[28,'4 weeks']];
+  const month = +t.slice(5, 7);
+  const hol = month >= 11 ? (+t.slice(0, 4) + 1) + '-01-06' : '';
+  openModal(head('Push back: ' + esc(l.name)) +
+  '<form id="sf"><p class="sub">For when they\'ve asked you to get back to them later.</p><div class="quick">' +
+    opts.map(o => '<button type="button" class="btn small" data-set="' + addDays(t, o[0]) + '">' + o[1] + '</button>').join('') +
+    (hol ? '<button type="button" class="btn small" data-set="' + hol + '">After the holidays</button>' : '') + '</div>' +
+    '<label>Next follow-up<input type="date" name="date" value="' + addDays(t, 7) + '" required></label>' +
+    '<label>Why (optional)<input name="note" placeholder="e.g. waiting on their tax return"></label>' +
+    foot('Save') + '</form>', root => {
+    const f = root.querySelector('#sf');
+    root.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click', () => { f.elements.date.value = b.dataset.set; }));
+    f.addEventListener('submit', e => {
+      e.preventDefault();
+      const d = f.elements.date.value; if (!d) return;
+      snap(); l.nextFollowUp = d;
+      const n = f.elements.note.value.trim();
+      logIt(l, 'Pushed back to ' + nice(d) + (n ? ': ' + n : ''), true);
+      closeModal(); commit(first(l) + ' moved to ' + nice(d) + '.');
+    });
+  });
+}
+
+function visitModal(l){
+  openModal(head('Site visit: ' + esc(l.name)) +
+  '<form id="vf"><label>Date<input type="date" name="date" value="' + (l.siteVisit || addDays(today(), 1)) + '" required></label>' +
+    '<label>Note (optional)<input name="note" placeholder="e.g. 3pm, side gate, dog in the yard"></label>' +
+    foot('Save') + '</form>', root => {
+    const f = root.querySelector('#vf');
+    f.addEventListener('submit', e => {
+      e.preventDefault(); snap();
+      l.siteVisit = f.elements.date.value;
+      const n = f.elements.note.value.trim();
+      if (n) l.notes = (l.notes ? l.notes + '\n' : '') + 'Site visit: ' + n;
+      logIt(l, 'Site visit booked for ' + nice(l.siteVisit) + (n ? ' (' + n + ')' : ''), true);
+      closeModal(); commit('Site visit for ' + first(l) + ' set for ' + nice(l.siteVisit) + '.');
+    });
+  });
+}
+
+function detailModal(l){
+  const quoteBits = l.stage === 'new' ? '' :
+    '<h3>Quote</h3><div class="grid2">' +
+      '<label>Quote amount ($)<input name="quoteAmount" type="number" min="0" step="1" value="' + (l.quoteAmount || '') + '"></label>' +
+      '<label>Quote sent<input type="date" name="quoteDate" value="' + esc(l.quoteDate) + '"></label>' +
+      (l.stage === 'quoted' ?
+        '<label>Next follow-up<input type="date" name="nextFollowUp" value="' + esc(l.nextFollowUp) + '"></label>' +
+        '<label>Follow-ups done<input type="number" min="0" name="followUps" value="' + l.followUps + '"></label>' : '') +
+    '</div>';
+  const wonBits = l.stage !== 'won' ? '' :
+    '<h3>The job</h3><div class="grid2">' +
+      '<label>Won on<input type="date" name="wonDate" value="' + esc(l.wonDate) + '"></label>' +
+      '<label>Start date<input type="date" name="startDate" value="' + esc(l.job.startDate) + '"></label></div>' +
+    '<div class="checks">' + ['deposit','drawings','materials','done'].map(k => '<label><input type="checkbox" name="job_' + k + '"' + (l.job[k] ? ' checked' : '') + '> ' + JOB_LABEL[k] + '</label>').join('') + '</div>' +
+    '<h3>Invoice</h3><div class="grid2">' +
+      '<label>Invoice number<input name="invoiceNo" value="' + esc(l.invoiceNo) + '"></label>' +
+      '<label>Due<input type="date" name="invoiceDue" value="' + esc(l.invoiceDue) + '"></label>' +
+      '<label>Invoiced inc GST ($)<input name="invoiced" type="number" min="0" step="0.01" value="' + (+l.invoiced || '') + '"></label>' +
+      '<label>Paid so far ($)<input name="paid" type="number" min="0" step="0.01" value="' + (+l.paid || '') + '"></label></div>';
+  const lostBits = l.stage !== 'lost' ? '' :
+    '<h3>Lost</h3><div class="grid2">' +
+      '<label>Lost on<input type="date" name="lostDate" value="' + esc(l.lostDate) + '"></label>' +
+      '<label>Why<input name="lostReason" value="' + esc(l.lostReason) + '"></label></div>';
+  const b = [];
+  if (l.stage === 'new') { b.push(['quote','Quote sent']); b.push(['visit', l.siteVisit ? 'Move site visit' : 'Book site visit']); b.push(['lost','Not going ahead']); }
+  if (l.stage === 'quoted') { b.push(['followed','Followed up today']); b.push(['snooze','Push back']); b.push(['won','Won']); b.push(['lost','Lost']); }
+  if (l.stage === 'won' || l.stage === 'lost') b.push(['reopen','Reopen as quoted']);
+
+  openModal('<div class="sheet-head"><h2>' + esc(l.name) + '</h2>' + stageTag(l) + '<button type="button" class="x" data-act="close" aria-label="Close">&times;</button></div>' +
+  '<form id="detailForm">' +
+    '<div class="stagebar"><span>Move it:</span>' + b.map(x => '<button type="button" class="btn small" data-act="d-' + x[0] + '" data-id="' + l.id + '">' + x[1] + '</button>').join('') + '</div>' +
+    '<div class="grid2">' +
+      '<label>Name<input name="name" value="' + esc(l.name) + '" required></label>' +
+      '<label>Phone<input name="phone" type="tel" value="' + esc(l.phone) + '"></label>' +
+      '<label>Email<input name="email" type="email" value="' + esc(l.email) + '"></label>' +
+      '<label>Suburb or address<input name="suburb" value="' + esc(l.suburb) + '"></label>' +
+      '<label>Where they found you' + selectBox('source', SOURCES, l.source) + '</label>' +
+      '<label>Enquired<input type="date" name="enquiryDate" value="' + esc(l.enquiryDate) + '"></label>' +
+      '<label>Site visit<input type="date" name="siteVisit" value="' + esc(l.siteVisit) + '"></label>' +
+    '</div>' +
+    '<label>What they want<textarea name="details">' + esc(l.details) + '</textarea></label>' +
+    quoteBits + wonBits + lostBits +
+    '<label>Notes<textarea name="notes">' + esc(l.notes) + '</textarea></label>' +
+    '<h3>History</h3><ul class="history">' + (l.log.map(e => '<li><span>' + nice(e.date) + '</span>' + esc(e.text) + '</li>').join('') || '<li>Nothing yet</li>') + '</ul>' +
+    '<div class="foot"><button type="button" class="btn danger" data-act="delete" data-id="' + l.id + '">Delete</button><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div>' +
+  '</form>', root => {
+    root.querySelector('#detailForm').addEventListener('submit', e => {
+      e.preventDefault(); snap(); readDetail(e.target, l); closeModal(); commit('Saved ' + l.name + '.');
+    });
+  });
+}
+function readDetail(f, l){
+  const g = n => (f.elements[n] ? f.elements[n].value.trim() : undefined);
+  ['name','phone','email','suburb','source','details','notes','enquiryDate','siteVisit'].forEach(k => { const v = g(k); if (v !== undefined) l[k] = v; });
+  if (!l.enquiryDate) l.enquiryDate = today();
+  if (f.elements.quoteAmount) l.quoteAmount = +g('quoteAmount') || 0;
+  if (f.elements.quoteDate) l.quoteDate = g('quoteDate');
+  if (f.elements.followUps) l.followUps = Math.max(0, parseInt(g('followUps'), 10) || 0);
+  if (f.elements.nextFollowUp) l.nextFollowUp = g('nextFollowUp') || nextFrom(l.quoteDate);
+  if (f.elements.wonDate) l.wonDate = g('wonDate');
+  if (f.elements.startDate) l.job.startDate = g('startDate');
+  ['invoiceNo','invoiceDue'].forEach(k => { if (f.elements[k]) l[k] = g(k); });
+  ['invoiced','paid'].forEach(k => { if (f.elements[k]) l[k] = +g(k) || 0; });
+  ['deposit','drawings','materials','done'].forEach(k => { if (f.elements['job_' + k]) l.job[k] = f.elements['job_' + k].checked; });
+  if (f.elements.lostDate) l.lostDate = g('lostDate');
+  if (f.elements.lostReason) l.lostReason = g('lostReason');
+}
+function detailAction(a, l){
+  const f = $('#detailForm');
+  if (f) { if (!f.reportValidity()) return; snap(); readDetail(f, l); save(); }
+  closeModal();
+  if (a === 'quote' || a === 'reopen') return quoteModal(l);
+  if (a === 'visit') return visitModal(l);
+  if (a === 'lost') return lostModal(l);
+  if (a === 'won') return wonModal(l);
+  if (a === 'snooze') return snoozeModal(l);
+  if (a === 'followed') return followed(l);
+  render();
+}
+
+/* ---------- actions ---------- */
+function followed(l){
+  const S = state.settings;
+  snap();
+  l.followUps++; l.lastFollowUp = today(); l.nextFollowUp = addDays(today(), S.gap);
+  logIt(l, 'Followed up (' + l.followUps + ' of ' + S.maxFollowUps + ')', true);
+  commit(l.followUps >= S.maxFollowUps
+    ? 'That was the last one for ' + first(l) + '. No reply by ' + nice(l.nextFollowUp) + '? Mark it Lost.'
+    : first(l) + ' done. Next follow-up ' + nice(l.nextFollowUp) + '.');
+}
+function jobToggle(l, k, on){
+  snap(); l.job[k] = on;
+  logIt(l, (on ? '' : 'Unticked: ') + JOB_LABEL[k], on);
+  const allSet = l.stage === 'won' && !l.job.done && !jobGaps(l).length;
+  commit(allSet && view === 'today' ? first(l) + ' is all set. It\'s on the Booked jobs tab.' : (on ? JOB_LABEL[k] + ' for ' + first(l) + '.' : 'Unticked.'));
+}
+function copy(text){
+  const ok = () => toast('Copied. Paste it into your messages.');
+  const fallback = () => {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); ok(); } catch (e) { prompt('Copy this:', text); }
+    ta.remove();
+  };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, fallback);
+  else fallback();
+}
+function download(name, text, type){
+  const blob = new Blob([text], {type: type});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 800);
+}
+function backup(){
+  state.settings.lastBackup = today(); save();
+  download('quote-board-backup-' + today() + '.json', JSON.stringify(state, null, 1), 'application/json');
+  render(); toast('Backup downloaded. Keep it somewhere safe, like Google Drive.');
+}
+function restore(file){
+  const r = new FileReader();
+  r.onload = () => {
+    let s;
+    try { s = JSON.parse(r.result); if (!s || !Array.isArray(s.leads)) throw new Error('not a backup'); }
+    catch (err) { alert('That file isn\'t a Quote Board backup.'); return; }
+    if (!confirm('Replace everything here' + (signedIn() ? ' and on your other devices' : '') + ' with this backup? It has ' + s.leads.length + ' lead' + pl(s.leads.length) + '.')) return;
+    snap();
+    state = {leads: s.leads.map(normalise), settings: freshSettings(s.settings)};
+    commit('Backup restored.');
+  };
+  r.readAsText(file);
+}
+function exportCSV(){
+  const cols = [
+    ['Name', l => l.name], ['Phone', l => l.phone], ['Email', l => l.email], ['Suburb', l => l.suburb], ['Source', l => l.source],
+    ['Stage', l => STAGE_NAME[l.stage]], ['Enquired', l => l.enquiryDate], ['Site visit', l => l.siteVisit],
+    ['Quote $', l => l.quoteAmount || ''], ['Quote sent', l => l.quoteDate], ['Follow-ups done', l => l.followUps], ['Next follow-up', l => l.stage === 'quoted' ? l.nextFollowUp : ''],
+    ['Invoice', l => l.invoiceNo], ['Invoiced $', l => l.invoiced || ''], ['Paid $', l => l.invoiced ? l.paid : ''], ['Owing $', l => l.invoiced ? owing(l) : ''], ['Invoice due', l => l.invoiceDue],
+    ['Won', l => l.wonDate], ['Lost', l => l.lostDate], ['Lost reason', l => l.lostReason],
+    ['Deposit paid', l => l.job.deposit ? 'Yes' : ''], ['Drawings done', l => l.job.drawings ? 'Yes' : ''], ['Materials ordered', l => l.job.materials ? 'Yes' : ''],
+    ['Start date', l => l.job.startDate], ['Job finished', l => l.job.done ? 'Yes' : ''], ['What they want', l => l.details], ['Notes', l => l.notes]
+  ];
+  const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const lines = [cols.map(c => q(c[0])).join(',')].concat(state.leads.map(l => cols.map(c => q(c[1](l))).join(',')));
+  download('quote-board-' + today() + '.csv', '﻿' + lines.join('\r\n'), 'text/csv');
+}
+function downloadReminder(){
+  const S = state.settings;
+  const parts = (S.reminderTime || '07:30').split(':');
+  const hh = +parts[0] || 7, mm = +parts[1] || 0;
+  const endMin = hh * 60 + mm + 15;
+  const two = n => String(n).padStart(2, '0');
+  const day = addDays(today(), 1).replace(/-/g, '');
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+  const ics = [
+    'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Quote Board//EN','CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    'UID:quoteboard-morning-' + uid() + '@quoteboard',
+    'DTSTAMP:' + stamp,
+    'DTSTART:' + day + 'T' + two(hh) + two(mm) + '00',
+    'DTEND:' + day + 'T' + two(Math.floor(endMin / 60) % 24) + two(endMin % 60) + '00',
+    'RRULE:FREQ=DAILY;BYDAY=' + (S.reminderDays || DEFAULTS.reminderDays),
+    'SUMMARY:Quote Board: work today\'s list',
+    'DESCRIPTION:Open the Quote Board. Chase every quote that\'s due\\, send the quotes that are waiting\\, tick off the booked jobs.',
+    'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:Quote Board','TRIGGER:PT0M','END:VALARM',
+    'END:VEVENT','END:VCALENDAR'
+  ].join('\r\n');
+  download('quote-board-morning-reminder.ics', ics, 'text/calendar');
+  toast('Reminder downloaded. Open the file to add it to your calendar.');
+}
+function wipe(){
+  if (!confirm('Delete every lead on this board' + (signedIn() ? ', on every device' : '') + '? Download a backup first if you might need them.')) return;
+  snap(); state.leads = []; commit('Everything deleted.');
+}
+
+/* ---------- sample data ---------- */
+function buildLog(l){
+  const S = state.settings, t = today();
+  l.log = [];
+  const add = (date, text, tick) => { if (date && date <= t) l.log.push({date: date, text: text, tick: !!tick}); };
+  add(l.enquiryDate, 'Enquiry in' + (l.source ? ' (' + l.source + ')' : ''));
+  if (l.siteVisit) add(l.siteVisit, 'Site visit');
+  if (l.quoteDate) add(l.quoteDate, 'Quote sent: ' + money(l.quoteAmount), true);
+  for (let i = 1; i <= l.followUps; i++) add(addDays(l.quoteDate, i * S.gap), 'Followed up (' + i + ' of ' + S.maxFollowUps + ')', true);
+  if (l.wonDate) add(l.wonDate, 'Won: ' + money(l.quoteAmount), true);
+  if (l.lostDate) add(l.lostDate, 'Lost: ' + l.lostReason, true);
+  l.log.sort((a, b) => b.date.localeCompare(a.date));
+}
+function loadSample(){
+  const t = today(), G = state.settings.gap, d = n => addDays(t, -n), f = n => addDays(t, n);
+  let ph = 100;
+  // quoted: fu = follow-ups done, od = days overdue (negative = not due yet)
+  const quoted = (o, fu, od) => {
+    const qd = d((fu + 1) * G + od);
+    return Object.assign({stage:'quoted', quoteDate: qd, followUps: fu, nextFollowUp: d(od), enquiryDate: addDays(qd, -5), siteVisit: addDays(qd, -2), lastFollowUp: fu ? addDays(qd, fu * G) : ''}, o);
+  };
+  const closed = (o, qdAgo) => Object.assign({quoteDate: d(qdAgo), enquiryDate: d(qdAgo + 5), siteVisit: d(qdAgo + 2)}, o);
+  const raw = [
+    quoted({name:'Dave Morrison', suburb:'Applecross', source:'Facebook', email:'dave.m@example.com', quoteAmount:18400, details:'Merbau, 6 x 4 m off the back door, two steps down to the lawn. Wants it done before Christmas.'}, 2, 2),
+    quoted({name:'Priya Shah', suburb:'Mount Lawley', source:'Google', quoteAmount:26900, details:'Composite in grey, 30 m2 wrap-around, sits about 600 mm off the ground.'}, 0, 0),
+    quoted({name:'Tom and Kylie Barnes', suburb:'Duncraig', source:'Referral', quoteAmount:9800, details:'New Jarrah boards on the existing frame, about 25 m2.'}, 1, 0),
+    quoted({name:'Mark Ellison', suburb:'Bicton', source:'Website', email:'mark.e@example.com', quoteAmount:31500, details:'Raised Merbau deck, 1.2 m high, glass balustrade and stairs.'}, 4, 1),
+    quoted({name:'Sarah Nguyen', suburb:'Como', source:'Instagram', quoteAmount:14200, details:'Pool deck, composite, about 40 m2.'}, 0, -2),
+    quoted({name:'Michelle Ford', suburb:'Hillarys', source:'Facebook', quoteAmount:11600, details:'Alfresco extension in Merbau, 5 x 3 m.'}, 0, -G),
+    {name:'Greg Holt', suburb:'Joondalup', source:'Phone call', stage:'new', enquiryDate:d(5), siteVisit:d(3), details:'Rotten deck at the front, 12 m2, wants it replaced in Merbau.'},
+    {name:'Paul Becker', suburb:'Fremantle', source:'Google', stage:'new', enquiryDate:d(2), siteVisit:t, details:'Composite deck, 20 m2, plus footings for a pergola later.'},
+    {name:'Linh Tran', suburb:'Scarborough', source:'Instagram', stage:'new', enquiryDate:d(1), siteVisit:f(2), details:'Small courtyard deck, 3 x 3 m, composite.'},
+    {name:'Anna Kowalski', suburb:'Subiaco', source:'Website', stage:'new', enquiryDate:t, details:'Rooftop deck. Has plans from the architect.'},
+    closed({name:'Rob Fielding', suburb:'Cottesloe', source:'Referral', stage:'won', quoteAmount:22500, wonDate:d(9), job:{deposit:true}}, 16),
+    closed({name:'Chris Doyle', suburb:'Victoria Park', source:'Facebook', stage:'won', quoteAmount:16800, wonDate:d(20), job:{deposit:true, drawings:true, startDate:f(6)}}, 28),
+    closed({name:'Steph and Owen Marsh', suburb:'Ellenbrook', source:'Google', stage:'won', quoteAmount:13400, wonDate:t, job:{}}, 8),
+    closed({name:'Jess Palmer', suburb:'Mandurah', source:'Repeat client', stage:'won', quoteAmount:9200, wonDate:d(30), job:{deposit:true, drawings:true, materials:true, startDate:f(1)}}, 40),
+    closed({name:'Nathan Reid', suburb:'Kalamunda', source:'Referral', stage:'won', quoteAmount:27800, wonDate:d(50), job:{deposit:true, drawings:true, materials:true, startDate:d(20), done:true}}, 60),
+    closed({name:'Ben Carter', suburb:'Rockingham', source:'Facebook', stage:'lost', quoteAmount:12000, followUps:5, lostDate:d(5), lostReason:'No reply'}, 25),
+    closed({name:'Kate Lim', suburb:'Nedlands', source:'Google', stage:'lost', quoteAmount:19500, followUps:2, lostDate:d(12), lostReason:'Price: went with a cheaper quote'}, 20),
+    closed({name:'Sam Ortiz', suburb:'Midland', source:'Website', stage:'lost', quoteAmount:8700, followUps:5, lostDate:d(9), lostReason:'No reply'}, 30)
+  ];
+  snap();
+  raw.forEach(o => {
+    const l = Object.assign(blank(), o, {sample: true, phone: '0400 000 ' + (++ph)});
+    l.job = Object.assign(blank().job, o.job || {});
+    buildLog(l);
+    state.leads.push(l);
+  });
+  view = 'today';
+  commit('Sample leads loaded. Clear them out in Settings when you\'re done.');
+}
+function removeSample(){
+  snap(); state.leads = state.leads.filter(l => !l.sample); commit('Sample leads removed.');
+}
+
+/* ---------- cloud sync (Supabase) ----------
+   One row per user in public.boards. Row level security limits each user to their own row,
+   so the publishable key below is safe to ship. This browser keeps a copy for offline use.
+   "base" is the board as last agreed with the cloud: it tells us what changed on each side. */
+const SB_URL = 'https://vlymntfkpmbmlkgpcpok.supabase.co';
+const SB_KEY = 'sb_publishable_Q3g3FKCSno-_Y0GT3aT7Zw_cYukouVR';
+const SKEY = 'quoteboard.sync.v1';
+let syncMem = null, syncing = false, syncAgain = false, syncTimer = 0, syncEpoch = 0, syncText = '';
+
+function getSync(){
+  try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return syncMem || {}; }
+}
+function setSync(s){
+  syncMem = s;
+  try { localStorage.setItem(SKEY, JSON.stringify(s)); } catch (e) { console.warn(e); }
+}
+function patchSync(p){ setSync(Object.assign(getSync(), p)); }
+function signedIn(){ return !!getSync().session; }
+function canon(v){
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v === undefined ? null : v);
+}
+function same(a, b){ return canon(a) === canon(b); }
+function clone(v){ return JSON.parse(JSON.stringify(v)); }
+function isDirty(){ const s = getSync(); return !s.base || !same(s.base, state); }
+
+function mergeFields(b, l, r){
+  const out = {};
+  Object.keys(Object.assign({}, r, l)).forEach(k => {
+    const v = same(l[k], (b || {})[k]) ? r[k] : l[k];
+    if (v !== undefined) out[k] = v;
+  });
+  return out;
+}
+function mergeLead(b, l, r){
+  const out = mergeFields(b, l, r);
+  out.job = mergeFields(b && b.job, l.job || {}, r.job || {});
+  if (!same(l.log, r.log)) {
+    const seen = {}, was = {}, inL = {}, inR = {};
+    (b && b.log || []).forEach(e => { was[canon(e)] = 1; });
+    (l.log || []).forEach(e => { inL[canon(e)] = 1; });
+    (r.log || []).forEach(e => { inR[canon(e)] = 1; });
+    out.log = (l.log || []).concat(r.log || []).filter(e => {
+      const k = canon(e);
+      if (seen[k] || (was[k] && !(inL[k] && inR[k]))) return false; // removed on one side
+      seen[k] = 1; return true;
+    }).sort((x, y) => y.date.localeCompare(x.date));
+  }
+  return out;
+}
+function mergeBoards(base, local, remote){
+  const by = list => { const m = {}; list.forEach(l => { m[l.id] = l; }); return m; };
+  if (!base) { // first sign-in on this device: the cloud wins, real leads only found here are added
+    const R = by(remote.leads);
+    return {leads: remote.leads.concat(local.leads.filter(l => !R[l.id] && !l.sample)), settings: remote.settings};
+  }
+  const B = by(base.leads), L = by(local.leads), R = by(remote.leads), leads = [];
+  remote.leads.forEach(r => {
+    const l = L[r.id], b = B[r.id];
+    if (l) leads.push(mergeLead(b, l, r));
+    else if (!b || !same(b, r)) leads.push(r); // new in the cloud, or edited there after being deleted here
+  });
+  local.leads.forEach(l => {
+    if (!R[l.id] && (!B[l.id] || !same(B[l.id], l))) leads.push(l); // new here, or edited here after being deleted in the cloud
+  });
+  return {leads: leads, settings: mergeFields(base.settings, local.settings, remote.settings)};
+}
+
+async function sbFetch(path, opts, token){
+  const o = opts || {};
+  const headers = Object.assign({apikey: SB_KEY, 'Content-Type': 'application/json'}, o.headers || {});
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const res = await fetch(SB_URL + path, {method: o.method || 'GET', headers: headers, body: o.body ? JSON.stringify(o.body) : undefined, cache: 'no-store'});
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { /* not JSON */ }
+  if (!res.ok) {
+    const err = new Error((data && (data.msg || data.error_description || data.message)) || 'Error ' + res.status);
+    err.status = res.status; throw err;
+  }
+  return data;
+}
+function toSession(d){
+  return {access: d.access_token, refresh: d.refresh_token, exp: Date.now() + (d.expires_in || 3600) * 1000, uid: d.user.id, email: d.user.email || ''};
+}
+async function getToken(){
+  const s = getSync().session;
+  if (Date.now() < s.exp - 60000) return s.access;
+  const epoch = syncEpoch;
+  try {
+    const d = await sbFetch('/auth/v1/token?grant_type=refresh_token', {method: 'POST', body: {refresh_token: s.refresh}});
+    if (epoch !== syncEpoch) throw new Error('signed out');
+    const n = toSession(d); patchSync({session: n});
+    return n.access;
+  } catch (e) {
+    const now = getSync().session;
+    if (now && now.refresh !== s.refresh) return now.access; // another tab refreshed first
+    if (epoch === syncEpoch && [400, 401, 403].indexOf(e.status) >= 0) patchSync({session: null});
+    throw e;
+  }
+}
+function setSyncText(t){
+  syncText = t;
+  const el = $('#syncState');
+  if (el) el.textContent = t || (signedIn() ? 'Signed in' : 'Sign in to sync');
+}
+function scheduleSync(ms){
+  if (!signedIn()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(sync, ms == null ? 1200 : ms);
+}
+// never swap the data out from under an open form
+function editing(){
+  const a = document.activeElement;
+  return modalOpen() || !!(a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type));
+}
+async function sync(){
+  if (!signedIn()) return;
+  if (syncing) { syncAgain = true; return; }
+  syncing = true; syncAgain = false;
+  const epoch = syncEpoch;
+  const stale = () => epoch !== syncEpoch;
+  let retry = 0;
+  try {
+    const token = await getToken();
+    if (stale()) return;
+    const rows = await sbFetch('/rest/v1/boards?select=data,version', null, token);
+    if (stale()) return;
+    const s = getSync(), remote = rows[0];
+    if (!remote) {
+      setSyncText('Saving...');
+      const sent = clone(state);
+      await sbFetch('/rest/v1/boards', {method: 'POST', body: {data: sent, version: 1}, headers: {Prefer: 'return=minimal'}}, token);
+      if (stale()) return;
+      patchSync({base: sent, version: 1});
+    } else {
+      if (!s.base || remote.version !== s.version) {
+        if (editing()) { setSyncText('Newer changes waiting'); retry = 3000; return; }
+        const cloud = {leads: remote.data.leads.map(normalise), settings: freshSettings(remote.data.settings)};
+        const merged = mergeBoards(s.base, state, cloud);
+        if (!same(merged, state)) {
+          state = {leads: merged.leads.map(normalise), settings: freshSettings(merged.settings)};
+          undoStack = []; // undo would roll back the other device's work
+          try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
+          render();
+        }
+        patchSync({base: cloud, version: remote.version});
+      }
+      if (isDirty()) {
+        setSyncText('Saving...');
+        const sent = clone(state), v = remote.version;
+        const done = await sbFetch('/rest/v1/boards?select=version&user_id=eq.' + encodeURIComponent(s.session.uid) + '&version=eq.' + v,
+          {method: 'PATCH', body: {data: sent, version: v + 1}, headers: {Prefer: 'return=representation'}}, token);
+        if (stale()) return;
+        if (done && done.length) patchSync({base: sent, version: v + 1});
+        else retry = 500; // another device saved first: fetch it and merge
+      }
+    }
+    if (isDirty() && !retry) retry = 1200;
+    setSyncText(retry ? 'Saving...' : 'Synced');
+  } catch (e) {
+    if (stale()) return;
+    console.warn('sync', e);
+    if (!signedIn()) setSyncText('Sign in again to sync');
+    else {
+      setSyncText(e.status ? 'Not synced, retrying' : 'Offline, saved on this device');
+      retry = e.status === 409 ? 500 : 30000;
+    }
+  } finally {
+    syncing = false;
+    if (!stale() && signedIn() && (syncAgain || retry)) scheduleSync(syncAgain ? 300 : retry);
+  }
+}
+function loginModal(){
+  openModal(head('Sign in') +
+  '<form id="lgf"><p class="sub">Your board then follows you to any device you sign in on. Real leads already on this device are added to it.</p>' +
+    '<label>Email<input name="email" type="email" autocomplete="username" required></label>' +
+    '<label>Password<input name="password" type="password" autocomplete="current-password" required></label>' +
+    '<p class="warnline" id="lgErr" hidden></p>' + foot('Sign in') + '</form>', root => {
+    const f = root.querySelector('#lgf'), err = root.querySelector('#lgErr');
+    f.addEventListener('submit', async e => {
+      e.preventDefault();
+      const b = f.querySelector('.btn.primary'); b.disabled = true; err.hidden = true;
+      try {
+        const d = await sbFetch('/auth/v1/token?grant_type=password', {method: 'POST', body: {email: f.elements.email.value.trim(), password: f.elements.password.value}});
+        const n = toSession(d), s = getSync();
+        if (s.uid && s.uid !== n.uid) throw new Error('This device holds a different account\'s board. Sign in with that account, then sign out first.');
+        syncEpoch++;
+        patchSync({session: n, uid: n.uid});
+        closeModal(); render(); setSyncText('Syncing...'); scheduleSync(0);
+      } catch (ex) {
+        err.textContent = ex.status || /different account/.test(ex.message) ? ex.message : 'Could not reach the server. Check your internet and try again.';
+        err.hidden = false; b.disabled = false;
+      }
+    });
+  });
+}
+async function signOut(){
+  await sync();
+  if (isDirty() && !confirm('Some changes have not reached the cloud yet and will be lost. Sign out anyway?')) return;
+  if (!confirm('Sign out? The board is removed from this device and stays in the cloud.')) return;
+  const s = getSync().session;
+  syncEpoch++; clearTimeout(syncTimer);
+  setSync({});
+  state = {leads: [], settings: freshSettings()}; undoStack = [];
+  save(); setSyncText(''); view = 'today'; render();
+  if (s) sbFetch('/auth/v1/logout?scope=local', {method: 'POST'}, s.access).catch(() => {});
+}
+function accountPanel(){
+  const s = getSync();
+  return '<section class="panel"><h2>Phone and cloud</h2>' + (s.session
+    ? '<p class="sub">Signed in as ' + esc(s.session.email) + '. Changes save to the cloud and show up on your other devices within about a minute.</p><div class="actions"><button type="button" class="btn" data-act="syncNow">Sync now</button><button type="button" class="btn" data-act="signOut">Sign out</button></div>'
+    : '<p class="sub">Sign in on each device to keep the same board everywhere.</p><div class="actions"><button type="button" class="btn primary" data-act="login">Sign in</button></div>') + '</section>';
+}
+
+/* ---------- toast ---------- */
+let toastTimer;
+function toast(msg, withUndo){
+  const t = $('#toast');
+  t.innerHTML = '<span>' + esc(msg) + '</span>' + (withUndo && undoStack.length ? '<button type="button" data-act="undo">Undo</button>' : '');
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 6000);
+}
+
+/* ---------- events ---------- */
+document.addEventListener('click', e => {
+  if (e.target.id === 'modal') { closeModal(); return; }
+  const v = e.target.closest('[data-view]');
+  if (v) { view = v.dataset.view; closeModal(); render(); window.scrollTo(0, 0); return; }
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const a = b.dataset.act, l = b.dataset.id ? find(b.dataset.id) : null;
+  if (b.dataset.id && !l) return;
+  switch (a) {
+    case 'add': addModal(); break;
+    case 'close': closeModal(); break;
+    case 'undo': $('#toast').hidden = true; undo(); break;
+    case 'open': detailModal(l); break;
+    case 'followed': followed(l); break;
+    case 'copy': copy(fill(templateFor(l), l)); break;
+    case 'quote': quoteModal(l); break;
+    case 'visit': visitModal(l); break;
+    case 'won': wonModal(l); break;
+    case 'lost': lostModal(l); break;
+    case 'snooze': snoozeModal(l); break;
+    case 'delete':
+      if (confirm('Delete ' + l.name + ' for good?')) { snap(); state.leads = state.leads.filter(x => x !== l); closeModal(); commit('Deleted ' + l.name + '.'); }
+      break;
+    case 'account': if (signedIn()) { view = 'settings'; render(); window.scrollTo(0, 0); } else loginModal(); break;
+    case 'login': loginModal(); break;
+    case 'syncNow': sync(); break;
+    case 'signOut': signOut(); break;
+    case 'print': window.print(); break;
+    case 'backup': backup(); break;
+    case 'csv': exportCSV(); break;
+    case 'ics': downloadReminder(); break;
+    case 'sample': loadSample(); break;
+    case 'unsample': removeSample(); break;
+    case 'wipe': wipe(); break;
+    case 'resetTemplates':
+      if (confirm('Put the original follow-up texts back? Your edits to them will go.')) { state.settings.templates = DEFAULT_TEMPLATES.slice(); save(); renderMain(); toast('Original texts are back.'); }
+      break;
+    default:
+      if (a.indexOf('d-') === 0 && l) detailAction(a.slice(2), l);
+  }
+});
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.closest('#sheet')) return; // modal forms handle their own fields
+  if (el.dataset.job) { const l = find(el.dataset.id); if (l) jobToggle(l, el.dataset.job, el.checked); return; }
+  if (el.dataset.jobdate) {
+    const l = find(el.dataset.id); if (!l) return;
+    snap(); l.job.startDate = el.value;
+    logIt(l, el.value ? 'Start date set: ' + nice(el.value) : 'Start date cleared', !!el.value);
+    commit(el.value ? first(l) + ' starts ' + nice(el.value) + '.' : 'Start date cleared.');
+    return;
+  }
+  if (el.dataset.toggle === 'showDoneJobs') { showDoneJobs = el.checked; renderMain(); return; }
+  if (el.dataset.setting) {
+    const k = el.dataset.setting; let v = el.value;
+    if (k === 'gap' || k === 'maxFollowUps' || k === 'quoteWithin') {
+      v = parseInt(v, 10); const min = k === 'quoteWithin' ? 0 : 1;
+      if (isNaN(v) || v < min) v = min;
+      el.value = v;
+    }
+    state.settings[k] = v; save(); renderHeader(); toast('Saved.');
+    return;
+  }
+  if (el.dataset.template) { state.settings.templates[+el.dataset.template] = el.value; save(); toast('Text saved.'); return; }
+  if (el.id === 'restoreFile' && el.files[0]) { restore(el.files[0]); el.value = ''; return; }
+  if (el.id === 'stageFilter') { stageFilter = el.value; $('#allTable').innerHTML = allTable(); }
+});
+document.addEventListener('input', e => {
+  if (e.target.id === 'search') { search = e.target.value; $('#allTable').innerHTML = allTable(); }
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpen()) closeModal(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!modalOpen()) render(); scheduleSync(0); } });
+window.addEventListener('online', () => scheduleSync(0));
+setInterval(() => { if (!document.hidden) scheduleSync(0); }, 45000);
+setInterval(() => { if (today() !== renderedDay && !modalOpen()) render(); }, 60000);
+window.addEventListener('storage', e => { if (e.key === KEY && !modalOpen()) { state = load(); render(); } });
+
+render();
+setSyncText(''); scheduleSync(0);
+})();
+</script>
+</body>
+</html>
