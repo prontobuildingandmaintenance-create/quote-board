@@ -167,7 +167,50 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1c2420;color:#fff;padding:10px 16px;border-radius:10px;display:flex;gap:14px;align-items:center;z-index:30;font-size:14px;max-width:calc(100% - 28px);min-width:min(340px,calc(100% - 28px));justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .toast button{background:none;border:0;color:#9fe0bd;font:inherit;font-weight:700;cursor:pointer;padding:0}
 
+/* calendar */
+.calbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.calbar h1{margin:0 6px;font-size:20px}
+.calbar .spacer{flex:1}
+.segbtn{display:inline-flex;border:1px solid #d3d8d1;border-radius:8px;overflow:hidden;background:#fff}
+.segbtn button{border:0;background:none;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer;color:var(--muted)}
+.segbtn button+button{border-left:1px solid #d3d8d1}
+.segbtn button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.month{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+.month .dow{background:#f7f8f6;font-size:12px;color:var(--muted);font-weight:600;padding:6px 8px}
+.day{background:#fff;min-height:108px;padding:4px 5px 6px;cursor:pointer;min-width:0}
+.day:hover{background:#fafbf9}
+.day.out{background:#f7f8f6}
+.day.out .dn{color:#a3aba5}
+.dn{display:inline-block;min-width:24px;height:24px;line-height:24px;text-align:center;border-radius:12px;font-size:13px;font-weight:600;margin-bottom:2px}
+.today>.dn,.wday.today .dn{background:var(--accent);color:#fff}
+.ev{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--accent);background:var(--accent-soft);color:#14482f;border-radius:4px;padding:2px 6px;margin:0 0 3px;font:inherit;font-size:12.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ev:hover{filter:brightness(.96)}
+.ev.other{border-left-color:var(--blue);background:var(--blue-soft);color:#173f6e}
+.ev.visit{border-left-color:#e2a33a;background:var(--amber-soft);color:#6b4100}
+.ev.start{background:#fff;box-shadow:inset 0 0 0 1px #9ccbb2}
+.ev .t{font-weight:700;margin-right:4px}
+.more{font-size:12px;color:var(--muted);padding-left:4px}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.wday{background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:8px;min-height:200px;min-width:0;display:flex;flex-direction:column}
+.wday.today{border-color:var(--accent)}
+.wday h3{font-size:13px;margin:0 0 6px;cursor:pointer;display:flex;align-items:center;gap:6px;color:var(--muted)}
+.wday .ev{white-space:normal}
+.addday{border:1px dashed #cdd3cc;background:none;border-radius:6px;width:100%;padding:5px;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;margin-top:auto}
+.addday:hover{color:var(--accent);border-color:var(--accent)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:5px;border-left:3px solid var(--accent);background:var(--accent-soft)}
+.legend i.other{border-left-color:var(--blue);background:var(--blue-soft)}
+.legend i.visit{border-left-color:#e2a33a;background:var(--amber-soft)}
+.legend i.start{background:#fff;box-shadow:inset 0 0 0 1px #9ccbb2}
+
 @media (max-width:700px){
+  .calbar h1{font-size:17px;flex-basis:100%;order:-1;margin:0 0 4px}
+  .day{min-height:66px;padding:2px}
+  .dn{font-size:12px;min-width:20px;height:20px;line-height:20px}
+  .month .dow{padding:4px 0;text-align:center;font-size:11px}
+  .month .ev{font-size:10.5px;padding:1px 3px;border-left-width:2px;margin-bottom:2px}
+  .week{grid-template-columns:1fr}
+  .wday{min-height:0}
   header.top{padding:8px 12px;gap:8px}
   nav.tabs{order:3;flex-basis:100%}
   header.top>.btn{margin-left:auto}
@@ -191,6 +234,7 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
   <div class="brand"><strong id="bizName">Quote Board</strong><span id="todayLabel"></span><span><button type="button" class="linkbtn" id="syncState" data-act="account" role="status">Sign in to sync</button></span></div>
   <nav class="tabs" aria-label="Views">
     <button type="button" data-view="today">Today<span class="pill" id="dueCount" hidden></span></button>
+    <button type="button" data-view="calendar">Calendar</button>
     <button type="button" data-view="pipeline">Pipeline</button>
     <button type="button" data-view="jobs">Booked jobs</button>
     <button type="button" data-view="all">All leads</button>
@@ -278,18 +322,25 @@ function freshSettings(over){
   if (!Array.isArray(s.templates) || s.templates.length < 2) s.templates = DEFAULT_TEMPLATES.slice();
   return s;
 }
+/* calendar entries: a job (or anything else) booked onto one day or a run of days */
+function normEvent(e){ return Object.assign({id: uid(), date: today(), end: '', time: '', leadId: '', title: '', note: ''}, e); }
+function board(d){
+  d = d || {};
+  return {leads: (Array.isArray(d.leads) ? d.leads : []).map(normalise), events: (Array.isArray(d.events) ? d.events : []).map(normEvent), settings: freshSettings(d.settings)};
+}
 function load(){
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const s = JSON.parse(raw);
-      if (s && Array.isArray(s.leads)) return {leads: s.leads.map(normalise), settings: freshSettings(s.settings)};
+      if (s && Array.isArray(s.leads)) return board(s);
     }
   } catch (e) { console.warn(e); }
-  return {leads: [], settings: freshSettings()};
+  return board();
 }
 let state = load();
 let view = 'today';
+let calMode = 'month', calDate = today();
 let undoStack = [];
 let search = '', stageFilter = 'all', showDoneJobs = false;
 let renderedDay = today();
@@ -369,7 +420,7 @@ function renderHeader(){
   document.querySelectorAll('nav.tabs [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
 }
 function renderMain(){
-  const fn = {today:renderToday, pipeline:renderPipeline, jobs:renderJobs, all:renderAll, settings:renderSettings}[view];
+  const fn = {today:renderToday, calendar:renderCalendar, pipeline:renderPipeline, jobs:renderJobs, all:renderAll, settings:renderSettings}[view];
   $('#main').innerHTML = fn();
   if (view === 'pipeline') bindDnD();
 }
@@ -482,6 +533,11 @@ function renderToday(){
   if (due.length && (!S.me || !S.business)) {
     h += '<p class="hint no-print">Put your name and business name in <button type="button" class="linkbtn" data-view="settings">Settings</button> so the texts below read right.</p>';
   }
+  const onToday = calItems(t, t)[t] || [];
+  if (onToday.length) {
+    h += section('On the calendar today', onToday.length, '', dayList(onToday) +
+      '<p class="sub" style="margin-top:8px"><button type="button" class="linkbtn" data-view="calendar">Open the calendar</button></p>', '');
+  }
   h += section('Follow-ups due', due.length,
     'Call first. No answer? Send the text. Tick it off and the next follow-up books itself in ' + S.gap + ' day' + pl(S.gap) + '.',
     due.map(dueRow).join(''), 'No quotes to chase today.');
@@ -502,6 +558,113 @@ function renderToday(){
     done.length ? '<div class="list">' + done.map(x =>
       '<div class="li"><span class="tick">' + CHECK + '</span><span class="name" data-act="open" data-id="' + x.l.id + '">' + esc(x.l.name) + '</span><span class="meta">' + esc(x.e.text) + '</span></div>'
     ).join('') + '</div>' : '', 'Nothing ticked off yet.');
+  return h;
+}
+
+/* Calendar */
+function hm(t){ if (!t) return ''; const p = t.split(':'), h = +p[0]; return (h % 12 || 12) + (p[1] && p[1] !== '00' ? ':' + p[1] : '') + (h < 12 ? 'am' : 'pm'); }
+function rangeText(e){ return nice(e.date) + (e.end && e.end > e.date ? ' to ' + nice(e.end) : ''); }
+function weekStart(s){ return addDays(s, -((parse(s).getDay() + 6) % 7)); } // weeks start on Monday
+function calItems(from, to){
+  const map = {}, hasDays = {};
+  const put = (d, it) => { (map[d] = map[d] || []).push(it); };
+  state.events.forEach(e => {
+    if (e.leadId) hasDays[e.leadId] = 1;
+    const end = e.end && e.end > e.date ? e.end : e.date;
+    if (end < from || e.date > to) return;
+    const of = diff(e.date, end) + 1;
+    for (let d = e.date < from ? from : e.date; d <= end && d <= to; d = addDays(d, 1)) put(d, {kind: 'ev', e: e, n: diff(e.date, d) + 1, of: of});
+  });
+  state.leads.forEach(l => {
+    // a booked job's start date shows until you put its actual days in
+    if (l.stage === 'won' && !l.job.done && l.job.startDate && !hasDays[l.id] && l.job.startDate >= from && l.job.startDate <= to) put(l.job.startDate, {kind: 'start', l: l});
+    if (l.stage === 'new' && l.siteVisit && l.siteVisit >= from && l.siteVisit <= to) put(l.siteVisit, {kind: 'visit', l: l});
+  });
+  const tm = it => (it.kind === 'ev' ? it.e.time : '') || '';
+  Object.keys(map).forEach(d => map[d].sort((a, b) => tm(a).localeCompare(tm(b))));
+  return map;
+}
+function itemLabel(it, short){
+  if (it.kind === 'visit') return 'Site visit: ' + it.l.name;
+  if (it.kind === 'start') return 'Starts: ' + it.l.name;
+  const e = it.e, l = e.leadId ? find(e.leadId) : null;
+  return (l ? l.name + (e.title ? ': ' + e.title : '') : e.title || 'Booked') + (!short && it.of > 1 ? ' (day ' + it.n + ' of ' + it.of + ')' : '');
+}
+function itemAttrs(it){
+  return it.kind === 'ev' ? 'data-act="calEdit" data-ev="' + esc(it.e.id) + '"' : 'data-act="open" data-id="' + it.l.id + '"';
+}
+function chip(it, short){
+  const cls = it.kind === 'ev' ? (it.e.leadId ? '' : ' other') : ' ' + it.kind;
+  const t = it.kind === 'ev' && it.e.time ? '<span class="t">' + hm(it.e.time) + '</span>' : '';
+  return '<button type="button" class="ev' + cls + '" ' + itemAttrs(it) + ' title="' + esc(itemLabel(it)) + '">' + t + esc(itemLabel(it, short)) + '</button>';
+}
+function dayList(items){
+  return '<div class="list">' + items.map(it => {
+    const l = it.kind === 'ev' ? (it.e.leadId ? find(it.e.leadId) : null) : it.l;
+    const when = it.kind === 'visit' ? 'Site visit' : it.kind === 'start' ? 'Job starts' : it.e.time ? hm(it.e.time) : 'All day';
+    const meta = [l && l.suburb ? esc(l.suburb) : '', l && l.phone ? tel(l.phone) : '', it.kind === 'ev' && it.e.note ? esc(it.e.note) : ''].filter(Boolean);
+    return '<div class="li"><span class="when">' + when + '</span><span class="name" ' + itemAttrs(it) + '>' + esc(it.kind === 'ev' ? itemLabel(it, true) : it.l.name) + '</span>' +
+      (meta.length ? '<span class="meta">' + meta.join(' · ') + '</span>' : '') +
+      '<span class="right">' + (it.kind === 'ev' && it.of > 1 ? 'Day ' + it.n + ' of ' + it.of : '') + '</span></div>';
+  }).join('') + '</div>';
+}
+function calShift(n){
+  if (calMode === 'month') { const p = parse(calDate); calDate = iso(new Date(p.getFullYear(), p.getMonth() + n, 1)); }
+  else calDate = addDays(calDate, n * (calMode === 'week' ? 7 : 1));
+  renderMain();
+}
+function renderCalendar(){
+  const t = today(), d = calDate;
+  let from, to, title;
+  if (calMode === 'month') {
+    const p = parse(d);
+    from = weekStart(iso(new Date(p.getFullYear(), p.getMonth(), 1)));
+    to = addDays(weekStart(iso(new Date(p.getFullYear(), p.getMonth() + 1, 0))), 6);
+    title = p.toLocaleDateString('en-AU', {month: 'long', year: 'numeric'});
+  } else if (calMode === 'week') {
+    from = weekStart(d); to = addDays(from, 6);
+    title = parse(from).toLocaleDateString('en-AU', {day: 'numeric', month: 'short'}) + ' to ' + parse(to).toLocaleDateString('en-AU', {day: 'numeric', month: 'short', year: 'numeric'});
+  } else { from = to = d; title = parse(d).toLocaleDateString('en-AU', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'}); }
+  const map = calItems(from, to);
+  const modes = [['month','Month'],['week','Week'],['day','Day']];
+  let h = '<div class="calbar"><button type="button" class="btn small" data-act="calPrev" aria-label="Back">&lsaquo;</button>' +
+    '<button type="button" class="btn small" data-act="calToday">Today</button>' +
+    '<button type="button" class="btn small" data-act="calNext" aria-label="Forward">&rsaquo;</button>' +
+    '<h1>' + esc(title) + '</h1><span class="spacer"></span>' +
+    '<div class="segbtn">' + modes.map(m => '<button type="button" data-act="calMode" data-mode="' + m[0] + '"' + (calMode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+    '<button type="button" class="btn small primary" data-act="calAdd"' + (calMode === 'day' ? ' data-date="' + d + '"' : '') + '>+ Add to calendar</button></div>';
+
+  if (calMode === 'month') {
+    const month = d.slice(0, 7);
+    let cells = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x => '<div class="dow">' + x + '</div>').join(''), busy = 0;
+    for (let x = from; x <= to; x = addDays(x, 1)) {
+      const items = map[x] || [];
+      if (x.slice(0, 7) === month && items.some(it => it.kind !== 'visit')) busy++;
+      cells += '<div class="day' + (x.slice(0, 7) !== month ? ' out' : '') + (x === t ? ' today' : '') + '" data-act="calDay" data-date="' + x + '"><span class="dn">' + (+x.slice(8)) + '</span>' +
+        items.slice(0, 3).map(it => chip(it, true)).join('') + (items.length > 3 ? '<div class="more">+' + (items.length - 3) + ' more</div>' : '') + '</div>';
+    }
+    h += '<p class="sub">' + (busy ? busy + ' day' + pl(busy) + ' with work booked this month. ' : 'Nothing booked this month yet. ') + 'Tap a day to see it or add to it.</p>';
+    h += '<div class="month">' + cells + '</div>';
+  } else if (calMode === 'week') {
+    let cols = '';
+    for (let x = from; x <= to; x = addDays(x, 1)) {
+      const items = map[x] || [];
+      cols += '<div class="wday' + (x === t ? ' today' : '') + '"><h3 data-act="calDay" data-date="' + x + '"><span class="dn">' + (+x.slice(8)) + '</span>' + parse(x).toLocaleDateString('en-AU', {weekday: 'short'}) + '</h3>' +
+        items.map(it => chip(it)).join('') + '<button type="button" class="addday" data-act="calAdd" data-date="' + x + '">+ Add</button></div>';
+    }
+    h += '<div class="week">' + cols + '</div>';
+  } else {
+    const items = map[d] || [];
+    h += items.length ? dayList(items) : '<p class="empty">Nothing booked on this day.</p>';
+    const loose = state.leads.filter(l => l.stage === 'won' && !l.job.done && !state.events.some(e => e.leadId === l.id))
+      .sort((a, b) => (a.job.startDate || '9999').localeCompare(b.job.startDate || '9999'));
+    if (loose.length) {
+      h += '<section class="section" style="margin-top:22px"><h2>Booked jobs not on the calendar yet <span class="count">' + loose.length + '</span></h2><p class="sub">Put one on ' + nice(d) + ', or pick other days in the form.</p><div class="list">' +
+        loose.map(l => '<div class="li"><span class="name" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</span><span class="meta">' + esc(l.suburb) + (l.job.startDate ? ' · starts ' + nice(l.job.startDate) : '') + '</span>' +
+          '<span class="right"><button type="button" class="btn small" data-act="calAdd" data-id="' + l.id + '" data-date="' + d + '">Put on this day</button></span></div>').join('') + '</div></section>';
+    }
+  }
+  h += '<div class="legend"><span><i></i>Job days</span><span><i class="start"></i>Job start date (no days booked yet)</span><span><i class="visit"></i>Site visit</span><span><i class="other"></i>Other</span></div>';
   return h;
 }
 
@@ -873,6 +1036,69 @@ function visitModal(l){
   });
 }
 
+function calModal(o){
+  const e = o.ev || null;
+  const v = e || {date: o.date || today(), end: '', time: '', leadId: o.leadId || '', title: '', note: ''};
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const jobs = state.leads.filter(l => l.stage === 'won' && (!l.job.done || l.id === v.leadId)).sort(byName);
+  const others = state.leads.filter(l => (l.stage === 'new' || l.stage === 'quoted' || l.id === v.leadId) && jobs.indexOf(l) < 0).sort(byName);
+  const opt = l => '<option value="' + l.id + '"' + (l.id === v.leadId ? ' selected' : '') + '>' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') + '</option>';
+  openModal(head(e ? 'Edit calendar entry' : 'Put on the calendar') +
+  '<form id="cf" autocomplete="off">' +
+    '<label>Job<select name="leadId"><option value="">Not a job: something else</option>' +
+      (jobs.length ? '<optgroup label="Booked jobs">' + jobs.map(opt).join('') + '</optgroup>' : '') +
+      (others.length ? '<optgroup label="Enquiries and quotes">' + others.map(opt).join('') + '</optgroup>' : '') + '</select></label>' +
+    '<label><span id="cfWhat"></span><input name="title" value="' + esc(v.title) + '"></label>' +
+    '<div class="grid2">' +
+      '<label>Day (or first day)<input type="date" name="date" value="' + esc(v.date) + '" required></label>' +
+      '<label>Last day, if it runs over a few days<input type="date" name="end" value="' + esc(v.end) + '"></label>' +
+      '<label>Time (leave blank for all day)<input type="time" name="time" value="' + esc(v.time) + '"></label></div>' +
+    '<label>Notes (optional)<input name="note" value="' + esc(v.note) + '" placeholder="e.g. skip bin arrives 7am, materials from Bunnings"></label>' +
+    '<p class="sub" id="cfHint"></p>' +
+    '<div class="foot">' + (e ? '<button type="button" class="btn danger" id="cfDel">Take off the calendar</button>' : '') +
+      (e && e.leadId && find(e.leadId) ? '<button type="button" class="btn" data-act="open" data-id="' + e.leadId + '">Open the job</button>' : '') +
+      '<span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div>' +
+  '</form>', root => {
+    const f = root.querySelector('#cf');
+    const upd = () => {
+      const job = !!f.elements.leadId.value;
+      root.querySelector('#cfWhat').textContent = job ? 'What\'s happening (optional)' : 'What is it';
+      f.elements.title.placeholder = job ? 'e.g. frame and footings, boards, handover' : 'e.g. quote at Hillarys, ute service, day off';
+      f.elements.title.required = !job;
+      const a = f.elements.date.value, b = f.elements.end.value;
+      f.elements.end.min = a;
+      root.querySelector('#cfHint').textContent = a && b > a ? 'That\'s ' + (diff(a, b) + 1) + ' days, ' + nice(a) + ' to ' + nice(b) + '.' : '';
+    };
+    f.addEventListener('change', upd); upd();
+    if (e) root.querySelector('#cfDel').addEventListener('click', () => {
+      if (!confirm('Take this off the calendar?')) return;
+      snap(); state.events = state.events.filter(x => x !== e); closeModal(); commit('Taken off the calendar.');
+    });
+    f.addEventListener('submit', ev => {
+      ev.preventDefault();
+      const g = n => f.elements[n].value.trim();
+      const rec = {date: g('date'), end: g('end'), time: g('time'), leadId: g('leadId'), title: g('title'), note: g('note')};
+      if (!rec.date) return;
+      if (rec.end && rec.end <= rec.date) rec.end = '';
+      snap();
+      const l = rec.leadId ? find(rec.leadId) : null;
+      let msg = (l ? first(l) : rec.title) + (rec.end ? ' booked in ' + nice(rec.date) + ' to ' + nice(rec.end) + '.' : ' booked in for ' + nice(rec.date) + '.');
+      if (e) { Object.assign(e, rec); msg = 'Calendar updated.'; }
+      else {
+        state.events.push(normEvent(rec));
+        if (l) logIt(l, 'On the calendar: ' + rangeText(rec) + (rec.title ? ' (' + rec.title + ')' : ''), false, today());
+      }
+      if (l && l.stage === 'won' && !l.job.startDate) { // the first day booked becomes the job's start date
+        l.job.startDate = state.events.filter(x => x.leadId === l.id).map(x => x.date).sort()[0];
+        logIt(l, 'Start date set: ' + nice(l.job.startDate), true);
+        msg += ' Start date set to ' + nice(l.job.startDate) + '.';
+      }
+      calDate = rec.date;
+      closeModal(); commit(msg);
+    });
+  });
+}
+
 function detailModal(l){
   const quoteBits = l.stage === 'new' ? '' :
     '<h3>Quote</h3><div class="grid2">' +
@@ -899,7 +1125,11 @@ function detailModal(l){
   const b = [];
   if (l.stage === 'new') { b.push(['quote','Quote sent']); b.push(['visit', l.siteVisit ? 'Move site visit' : 'Book site visit']); b.push(['lost','Not going ahead']); }
   if (l.stage === 'quoted') { b.push(['followed','Followed up today']); b.push(['snooze','Push back']); b.push(['won','Won']); b.push(['lost','Lost']); }
+  if (l.stage === 'won' && !l.job.done) b.push(['cal','Put on the calendar']);
   if (l.stage === 'won' || l.stage === 'lost') b.push(['reopen','Reopen as quoted']);
+  const evs = state.events.filter(e => e.leadId === l.id).sort((x, y) => x.date.localeCompare(y.date));
+  const calBits = !evs.length ? '' : '<h3>On the calendar</h3><ul class="history">' +
+    evs.map(e => '<li><span>' + esc(rangeText(e)) + '</span>' + esc([e.time ? hm(e.time) : '', e.title].filter(Boolean).join(', ') || 'Booked in') + '</li>').join('') + '</ul>';
 
   openModal('<div class="sheet-head"><h2>' + esc(l.name) + '</h2>' + stageTag(l) + '<button type="button" class="x" data-act="close" aria-label="Close">&times;</button></div>' +
   '<form id="detailForm">' +
@@ -914,7 +1144,7 @@ function detailModal(l){
       '<label>Site visit<input type="date" name="siteVisit" value="' + esc(l.siteVisit) + '"></label>' +
     '</div>' +
     '<label>What they want<textarea name="details">' + esc(l.details) + '</textarea></label>' +
-    quoteBits + wonBits + lostBits +
+    quoteBits + wonBits + calBits + lostBits +
     '<label>Notes<textarea name="notes">' + esc(l.notes) + '</textarea></label>' +
     '<h3>History</h3><ul class="history">' + (l.log.map(e => '<li><span>' + nice(e.date) + '</span>' + esc(e.text) + '</li>').join('') || '<li>Nothing yet</li>') + '</ul>' +
     '<div class="foot"><button type="button" class="btn danger" data-act="delete" data-id="' + l.id + '">Delete</button><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div>' +
@@ -950,6 +1180,7 @@ function detailAction(a, l){
   if (a === 'won') return wonModal(l);
   if (a === 'snooze') return snoozeModal(l);
   if (a === 'followed') return followed(l);
+  if (a === 'cal') return calModal({leadId: l.id, date: l.job.startDate && l.job.startDate >= today() ? l.job.startDate : today()});
   render();
 }
 
@@ -1001,7 +1232,7 @@ function restore(file){
     catch (err) { alert('That file isn\'t a Quote Board backup.'); return; }
     if (!confirm('Replace everything here' + (signedIn() ? ' and on your other devices' : '') + ' with this backup? It has ' + s.leads.length + ' lead' + pl(s.leads.length) + '.')) return;
     snap();
-    state = {leads: s.leads.map(normalise), settings: freshSettings(s.settings)};
+    state = board(s);
     commit('Backup restored.');
   };
   r.readAsText(file);
@@ -1046,7 +1277,7 @@ function downloadReminder(){
 }
 function wipe(){
   if (!confirm('Delete every lead on this board' + (signedIn() ? ', on every device' : '') + '? Download a backup first if you might need them.')) return;
-  snap(); state.leads = []; commit('Everything deleted.');
+  snap(); state.leads = []; state.events = []; commit('Everything deleted.');
 }
 
 /* ---------- sample data ---------- */
@@ -1156,22 +1387,28 @@ function mergeLead(b, l, r){
   }
   return out;
 }
-function mergeBoards(base, local, remote){
-  const by = list => { const m = {}; list.forEach(l => { m[l.id] = l; }); return m; };
-  if (!base) { // first sign-in on this device: the cloud wins, real leads only found here are added
-    const R = by(remote.leads);
-    return {leads: remote.leads.concat(local.leads.filter(l => !R[l.id] && !l.sample)), settings: remote.settings};
-  }
-  const B = by(base.leads), L = by(local.leads), R = by(remote.leads), leads = [];
-  remote.leads.forEach(r => {
+function byId(list){ const m = {}; (list || []).forEach(x => { m[x.id] = x; }); return m; }
+function mergeList(base, local, remote, fn){
+  const B = byId(base), L = byId(local), R = byId(remote), out = [];
+  remote.forEach(r => {
     const l = L[r.id], b = B[r.id];
-    if (l) leads.push(mergeLead(b, l, r));
-    else if (!b || !same(b, r)) leads.push(r); // new in the cloud, or edited there after being deleted here
+    if (l) out.push(fn(b, l, r));
+    else if (!b || !same(b, r)) out.push(r); // new in the cloud, or edited there after being deleted here
   });
-  local.leads.forEach(l => {
-    if (!R[l.id] && (!B[l.id] || !same(B[l.id], l))) leads.push(l); // new here, or edited here after being deleted in the cloud
+  local.forEach(l => {
+    if (!R[l.id] && (!B[l.id] || !same(B[l.id], l))) out.push(l); // new here, or edited here after being deleted in the cloud
   });
-  return {leads: leads, settings: mergeFields(base.settings, local.settings, remote.settings)};
+  return out;
+}
+function mergeBoards(base, local, remote){
+  if (!base) { // first sign-in on this device: the cloud wins, real leads and entries only found here are added
+    const R = byId(remote.leads), RE = byId(remote.events);
+    return {leads: remote.leads.concat(local.leads.filter(l => !R[l.id] && !l.sample)),
+      events: remote.events.concat(local.events.filter(e => !RE[e.id])), settings: remote.settings};
+  }
+  return {leads: mergeList(base.leads, local.leads, remote.leads, mergeLead),
+    events: mergeList(base.events || [], local.events, remote.events, mergeFields),
+    settings: mergeFields(base.settings, local.settings, remote.settings)};
 }
 
 async function sbFetch(path, opts, token){
@@ -1244,10 +1481,10 @@ async function sync(){
     } else {
       if (!s.base || remote.version !== s.version) {
         if (editing()) { setSyncText('Newer changes waiting'); retry = 3000; return; }
-        const cloud = {leads: remote.data.leads.map(normalise), settings: freshSettings(remote.data.settings)};
+        const cloud = board(remote.data);
         const merged = mergeBoards(s.base, state, cloud);
         if (!same(merged, state)) {
-          state = {leads: merged.leads.map(normalise), settings: freshSettings(merged.settings)};
+          state = board(merged);
           undoStack = []; // undo would roll back the other device's work
           try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
           render();
@@ -1310,7 +1547,7 @@ async function signOut(){
   const s = getSync().session;
   syncEpoch++; clearTimeout(syncTimer);
   setSync({});
-  state = {leads: [], settings: freshSettings()}; undoStack = [];
+  state = board(); undoStack = [];
   save(); setSyncText(''); view = 'today'; render();
   if (s) sbFetch('/auth/v1/logout?scope=local', {method: 'POST'}, s.access).catch(() => {});
 }
@@ -1353,8 +1590,17 @@ document.addEventListener('click', e => {
     case 'lost': lostModal(l); break;
     case 'snooze': snoozeModal(l); break;
     case 'delete':
-      if (confirm('Delete ' + l.name + ' for good?')) { snap(); state.leads = state.leads.filter(x => x !== l); closeModal(); commit('Deleted ' + l.name + '.'); }
+      if (confirm('Delete ' + l.name + ' for good?' + (state.events.some(x => x.leadId === l.id) ? ' Their days on the calendar go too.' : ''))) {
+        snap(); state.leads = state.leads.filter(x => x !== l); state.events = state.events.filter(x => x.leadId !== l.id); closeModal(); commit('Deleted ' + l.name + '.');
+      }
       break;
+    case 'calPrev': calShift(-1); break;
+    case 'calNext': calShift(1); break;
+    case 'calToday': calDate = today(); renderMain(); break;
+    case 'calMode': calMode = b.dataset.mode; renderMain(); break;
+    case 'calDay': calDate = b.dataset.date; calMode = 'day'; renderMain(); window.scrollTo(0, 0); break;
+    case 'calAdd': calModal({date: b.dataset.date || (calDate < today() ? today() : calDate), leadId: l ? l.id : ''}); break;
+    case 'calEdit': { const ev = state.events.find(x => x.id === b.dataset.ev); if (ev) calModal({ev: ev}); } break;
     case 'account': if (signedIn()) { view = 'settings'; render(); window.scrollTo(0, 0); } else loginModal(); break;
     case 'login': loginModal(); break;
     case 'syncNow': sync(); break;
