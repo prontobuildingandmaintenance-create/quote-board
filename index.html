@@ -220,6 +220,7 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
 .rowin .btn{margin-bottom:10px}
 .edges{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
 .pricein{width:110px;margin:0;padding:4px 8px;font-size:14px}
+.qrprev{display:flex;align-items:center;gap:14px;margin-top:10px}.qrprev img{width:110px;height:110px;object-fit:contain;border:1px solid var(--line, #ddd);border-radius:8px;background:#fff}
 .narrowish{max-width:900px}
 @media (max-width:900px){ .dz{grid-template-columns:1fr} .dzplan{position:static} }
 
@@ -1360,6 +1361,7 @@ function openSheet(title, body){
     'table{width:100%;border-collapse:collapse;margin:6px 0}td,th{border-bottom:1px solid #dfe3dd;padding:5px 6px;text-align:left;vertical-align:top}th{background:#f3f4f1;font-size:12px}' +
     'svg{width:100%;height:auto;max-height:640px;display:block;margin:8px 0;border:1px solid #dfe3dd}.total{font-size:22px;font-weight:bold;color:#1e6b47}.bar{max-width:1060px;margin:12px auto 0;text-align:right}' +
     '.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#1e6b47;color:#fff;cursor:pointer}.pre{white-space:pre-wrap}.sign{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px}.sign div{border-top:1px solid #888;padding-top:4px}' +
+    '.qr{display:flex;gap:16px;align-items:center;margin:14px 0;padding:12px;border:1px solid #dfe3dd;border-radius:10px;page-break-inside:avoid}.qr img{width:110px;height:110px;object-fit:contain;flex:none}' +
     '@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0;page-break-after:always}.bar{display:none}@page{size:A4 landscape;margin:12mm}}' +
     '</style></head><body><div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>' + body + '</body></html>');
   w.document.close();
@@ -1401,7 +1403,7 @@ function dzPrint(kind){
       (l ? '<p><b>Prepared for</b> ' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') + (l.email ? ' · ' + esc(l.email) : '') + '</p>' : '') +
       '<h2>Project overview</h2><p class="pre">' + esc(text) + '</p>' +
       planSvg(d, g, {boards: true, dims: true, print: true}) +
-      '<table><tbody><tr><td>Total price inc GST</td><td class="total">' + cash(g.total) + '</td></tr><tr><td>Deposit to secure your start date (50%)</td><td>' + cash(dep) + '</td></tr><tr><td>Balance on completion</td><td>' + cash(g.total - dep) + '</td></tr></tbody></table>' +
+      '<table><tbody><tr><td>Total price inc GST</td><td class="total">' + cash(g.total) + '</td></tr><tr><td>Deposit to secure your start date (50%)</td><td>' + cash(dep) + '</td></tr><tr><td>Balance on completion</td><td>' + cash(g.total - dep) + '</td></tr></tbody></table>' + qrBlock(B) +
       (B.terms ? '<h2>Terms</h2><div class="pre">' + esc(B.terms) + '</div>' : '') +
       (B.bank ? '<h2>Payment details</h2><div class="pre">' + esc(B.bank) + '</div>' : '') +
       '<div class="sign"><div>Name</div><div>Signature and date</div></div></div>');
@@ -1413,7 +1415,19 @@ function bizPanel(){
   const area = (k, label) => '<label>' + label + '<textarea data-biz="' + k + '" rows="6">' + esc(B[k] || '') + '</textarea></label>';
   return '<section class="panel"><h2>Business details for quotes and drawings</h2><p class="sub">Printed on the client quote and site drawings. Kept in your private board, not on the public website.</p><div class="grid2">' +
     fld('legal', 'Business name on quotes', 'e.g. Coastal Decking Pty Ltd') + fld('abn', 'ABN') + fld('phone', 'Phone') + fld('email', 'Email') + '</div>' +
-    area('terms', 'Terms printed on the client quote') + area('bank', 'Payment details') + '</section>';
+    area('terms', 'Terms printed on the client quote') + area('bank', 'Payment details') +
+    '<h3>Instagram QR code on client quotes</h3><p class="sub">In Instagram: tap your profile, the menu (three lines), then QR code. Save or screenshot it, then pick that picture here.</p>' +
+    '<div class="grid2">' + fld('insta', 'Instagram name', 'e.g. @yourbusiness') +
+    '<label>QR code picture<input type="file" accept="image/*" data-bizqr></label></div>' +
+    (qrSrc(B) ? '<div class="qrprev"><img src="' + esc(qrSrc(B)) + '" alt="Your Instagram QR code"><button type="button" class="btn small" data-act="bizQrDel">Remove QR code</button></div>' : '') +
+    '</section>';
+}
+function qrSrc(B){ return B && typeof B.qr === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(B.qr) ? B.qr : ''; }
+function qrBlock(B){
+  const src = qrSrc(B); if (!src) return '';
+  const h = (B.insta || '').trim(), name = h ? (h.charAt(0) === '@' ? h : '@' + h) : '';
+  return '<div class="qr"><img src="' + src + '" alt="Instagram QR code"><div><b>See our recent decks on Instagram</b>' + (name ? '<div>' + esc(name) + '</div>' : '') +
+    '<div class="meta">Scan with your phone camera to see finished jobs, builds in progress and what our clients say.</div></div></div>';
 }
 function dzNew(leadId){
   const d = blankDesign(); d.leadId = leadId || '';
@@ -2200,6 +2214,7 @@ document.addEventListener('click', e => {
     case 'dzOpen': designId = b.dataset.dz; dzSel = -1; view = 'design'; closeModal(); render(); window.scrollTo(0, 0); break;
     case 'dzBack': view = 'designs'; render(); window.scrollTo(0, 0); break;
     case 'dzPrices': view = 'prices'; render(); window.scrollTo(0, 0); break;
+    case 'bizQrDel': { const S = state.settings; S.biz = Object.assign({}, S.biz || {}); delete S.biz.qr; save(); renderMain(); toast('QR code removed.'); break; }
     case 'dzLayer': dzLayer = b.dataset.layer; renderMain(); break;
     case 'dzPrint': dzPrint(b.dataset.kind); break;
     case 'dzMid': case 'dzAddStep': case 'dzDelStep': case 'dzAddExtra': case 'dzDelExtra': case 'dzDelCorner': case 'dzDup': case 'dzDel': case 'dzUse': {
@@ -2258,6 +2273,21 @@ document.addEventListener('change', e => {
     if (el.dataset.dzstep) { const p = el.dataset.dzstep.split(':'); d.steps[+p[0]][p[1]] = +el.value || 0; }
     if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : +el.value || 0; }
     touch(d); dzRefresh(); return;
+  }
+  if (el.dataset.bizqr !== undefined) {
+    const file = el.files && el.files[0]; if (!file) return;
+    if (!/^image\//.test(file.type)) { toast('That isn\'t a picture. Pick the QR code image.'); return; }
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const n = Math.min(400, img.width, img.height) || 400, sc = n / Math.max(img.width, img.height);
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * sc); c.height = Math.round(img.height * sc);
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const S = state.settings; S.biz = Object.assign({}, S.biz || {}, {qr: c.toDataURL('image/png')});
+      save(); renderMain(); toast('QR code saved. It will print on your client quotes.');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('Couldn\'t read that picture. Try a PNG or JPG.'); };
+    img.src = url; return;
   }
   if (el.dataset.price || el.dataset.rate || el.dataset.rule || el.dataset.biz) {
     const S = state.settings, k = el.dataset.price || el.dataset.rate || el.dataset.rule || el.dataset.biz;
