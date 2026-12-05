@@ -203,7 +203,28 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
 .legend i.visit{border-left-color:#e2a33a;background:var(--amber-soft)}
 .legend i.start{background:#fff;box-shadow:inset 0 0 0 1px #9ccbb2}
 
+/* deck designer */
+.dz{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);gap:16px;align-items:start}
+.dzplan{position:sticky;top:76px;background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:10px}
+.plansvg{width:100%;height:auto;max-height:68vh;display:block;touch-action:none;user-select:none}
+.plansvg .vx{fill:#fff;stroke:var(--accent);stroke-width:3;vector-effect:non-scaling-stroke;cursor:grab}
+.plansvg .vx.sel{fill:var(--accent)}
+.plansvg .mid{cursor:pointer}
+.plansvg .mid circle{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5;vector-effect:non-scaling-stroke}
+.plansvg .mid text{fill:var(--accent);font-weight:700}
+.dzside .panel{padding:12px 14px;margin-bottom:10px}
+.dzside .panel h2{font-size:15px;margin-bottom:8px}
+.titlein{font:inherit;font-size:22px;font-weight:700;border:1px solid transparent;padding:2px 6px;margin:0 0 0 -6px;width:auto;min-width:260px;background:none}
+.titlein:hover,.titlein:focus{border-color:#cfd5ce;background:#fff}
+.rowin{align-items:end}
+.rowin .btn{margin-bottom:10px}
+.edges{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}
+.pricein{width:110px;margin:0;padding:4px 8px;font-size:14px}
+.narrowish{max-width:900px}
+@media (max-width:900px){ .dz{grid-template-columns:1fr} .dzplan{position:static} }
+
 @media (max-width:700px){
+  .titlein{min-width:0;width:100%;font-size:19px}
   .calbar h1{font-size:17px;flex-basis:100%;order:-1;margin:0 0 4px}
   .day{min-height:66px;padding:2px}
   .dn{font-size:12px;min-width:20px;height:20px;line-height:20px}
@@ -235,6 +256,7 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
   <nav class="tabs" aria-label="Views">
     <button type="button" data-view="today">Today<span class="pill" id="dueCount" hidden></span></button>
     <button type="button" data-view="calendar">Calendar</button>
+    <button type="button" data-view="designs">Designs</button>
     <button type="button" data-view="pipeline">Pipeline</button>
     <button type="button" data-view="jobs">Booked jobs</button>
     <button type="button" data-view="all">All leads</button>
@@ -326,7 +348,22 @@ function freshSettings(over){
 function normEvent(e){ return Object.assign({id: uid(), date: today(), end: '', time: '', leadId: '', title: '', note: ''}, e); }
 function board(d){
   d = d || {};
-  return {leads: (Array.isArray(d.leads) ? d.leads : []).map(normalise), events: (Array.isArray(d.events) ? d.events : []).map(normEvent), settings: freshSettings(d.settings)};
+  return {leads: (Array.isArray(d.leads) ? d.leads : []).map(normalise), events: (Array.isArray(d.events) ? d.events : []).map(normEvent),
+    designs: (Array.isArray(d.designs) ? d.designs : []).map(normDesign), settings: freshSettings(d.settings)};
+}
+/* deck designs: the shape is a list of corner points in mm, x to the right and y down the page */
+function blankDesign(){
+  return {id: uid(), leadId: '', name: 'New deck', created: today(), updated: today(),
+    pts: [[0,0],[6000,0],[6000,4000],[0,4000]], house: [0], tpl: {kind: 'rect', L: 6, W: 4, a: 2, b: 1.5},
+    board: 'merbau140rl', dir: 'h', frame: true, fascia: 'fasciaMerbau188', height: 400, joist: '', bearer: '',
+    steps: [], balustrade: 0, demo: 0, skips: 0, oil: false, extras: [], overview: ''};
+}
+function normDesign(d){
+  const o = Object.assign(blankDesign(), d);
+  o.tpl = Object.assign(blankDesign().tpl, d.tpl || {});
+  ['pts','house','steps','extras'].forEach(k => { if (!Array.isArray(o[k])) o[k] = blankDesign()[k]; });
+  if (o.pts.length < 3) o.pts = blankDesign().pts;
+  return o;
 }
 function load(){
   try {
@@ -417,12 +454,13 @@ function renderHeader(){
   const n = state.leads.filter(isDue).length;
   const p = $('#dueCount'); p.textContent = n; p.hidden = !n;
   document.title = (n ? '(' + n + ') ' : '') + (S.business ? S.business + ' ' : '') + 'Quote Board';
-  document.querySelectorAll('nav.tabs [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  document.querySelectorAll('nav.tabs [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === (view === 'design' || view === 'prices' ? 'designs' : view)));
 }
 function renderMain(){
-  const fn = {today:renderToday, calendar:renderCalendar, pipeline:renderPipeline, jobs:renderJobs, all:renderAll, settings:renderSettings}[view];
+  const fn = {today:renderToday, calendar:renderCalendar, designs:renderDesigns, design:renderDesign, prices:renderPrices, pipeline:renderPipeline, jobs:renderJobs, all:renderAll, settings:renderSettings}[view];
   $('#main').innerHTML = fn();
   if (view === 'pipeline') bindDnD();
+  if (view === 'design') dzRefresh();
 }
 function render(){ renderedDay = today(); renderHeader(); renderMain(); }
 
@@ -816,6 +854,7 @@ function renderSettings(){
   '<section class="panel"><h2>Your details</h2><p class="sub">These go into the follow-up texts.</p><div class="grid2">' +
     '<label>Your first name<input data-setting="me" value="' + esc(S.me) + '" placeholder="e.g. Dave"></label>' +
     '<label>Business name<input data-setting="business" value="' + esc(S.business) + '" placeholder="e.g. Coastal Decking"></label></div></section>' +
+  bizPanel() +
   '<section class="panel"><h2>Follow-up rules</h2><div class="grid3">' +
     '<label>Follow up every (days)<input type="number" min="1" max="30" data-setting="gap" value="' + S.gap + '"></label>' +
     '<label>Follow-ups before you call it<input type="number" min="1" max="20" data-setting="maxFollowUps" value="' + S.maxFollowUps + '"></label>' +
@@ -840,6 +879,562 @@ function renderSettings(){
     (hasSample ? '<button type="button" class="btn" data-act="unsample">Remove the sample leads</button>' : '<button type="button" class="btn" data-act="sample">Load sample leads</button>') +
     '<span class="spacer"></span><button type="button" class="btn danger" data-act="wipe">Delete everything</button></div></section>' +
   '</div>';
+}
+
+/* ---------- deck designer ----------
+   Material prices are Decking Perth's online trade store (shop.deckingperth.com.au), read 5 Dec 2026, GST inclusive.
+   Your own price edits are kept in Settings and sync with the board. */
+const PRICE_DATE = '5 Dec 2026';
+const PRODUCTS = {
+  // decking boards: w/t in mm, len in m (absent = sold per lineal metre), gap in mm, fix = fixing product, per = fixings per joist crossing
+  merbau140rl:   {cat:'board', name:'Merbau 140 x 19 random length, raw', w:140, t:19, price:10.99, unit:'lm', gap:5, fix:'screwSS65', per:2, timber:1, col:'#9a4f2c'},
+  merbau140rlo:  {cat:'board', name:'Merbau 140 x 19 random length, pre-oiled', w:140, t:19, price:13.49, unit:'lm', gap:5, fix:'screwSS65', per:2, timber:1, col:'#8a3f22'},
+  merbau140fj:   {cat:'board', name:'Merbau 140 x 19 finger joined 5.7m', w:140, t:19, len:5.7, price:49.99, gap:5, fix:'screwSS65', per:2, timber:1, col:'#9a4f2c'},
+  spotgum135rl:  {cat:'board', name:'Spotted Gum 135 x 19 random length', w:135, t:19, price:22.29, unit:'lm', gap:5, fix:'screwSS65', per:2, timber:1, col:'#a8835a'},
+  blackbutt136rl:{cat:'board', name:'Blackbutt 136 x 22 random length', w:136, t:22, price:27.36, unit:'lm', gap:5, fix:'screwSS65', per:2, timber:1, col:'#c9a477'},
+  jarrah135rl:   {cat:'board', name:'Jarrah 135 x 19 random length', w:135, t:19, price:18.69, unit:'lm', gap:5, fix:'screwSS65', per:2, timber:1, col:'#7d3221'},
+  trexTranscend: {cat:'board', name:'Trex Transcend 140 x 25, 5.48m', w:140, t:25, len:5.48, price:209.99, gap:6, fix:'camoClips', per:1, col:'#7b6a5a'},
+  trexLineage:   {cat:'board', name:'Trex Lineage 140 x 25, 5.48m', w:140, t:25, len:5.48, price:209.99, gap:6, fix:'camoClips', per:1, col:'#8a8580'},
+  trexSelect:    {cat:'board', name:'Trex Select 140 x 22, 5.48m', w:140, t:22, len:5.48, price:178.99, gap:6, fix:'camoClips', per:1, col:'#8f7e6b'},
+  msMeridian:    {cat:'board', name:'MoistureShield Meridian 140 x 25, 5.48m', w:140, t:25, len:5.48, price:164.99, gap:6, fix:'camoClips', per:1, col:'#76695c'},
+  msVision:      {cat:'board', name:'MoistureShield Vision 140 x 25, 5.48m', w:140, t:25, len:5.48, price:199.99, gap:6, fix:'camoClips', per:1, col:'#6d5a4b'},
+  msElevate:     {cat:'board', name:'MoistureShield Elevate 140 x 25, 6.10m', w:140, t:25, len:6.1, price:125.99, gap:6, fix:'camoClips', per:1, col:'#8b8378'},
+  evaInfinity:   {cat:'board', name:'Eva-Last Infinity IS 135 x 25, 5.4m', w:135, t:25, len:5.4, price:88.79, gap:6, fix:'camoClips', per:1, col:'#7f7a74'},
+  evaPioneer:    {cat:'board', name:'Eva-Last Pioneer 145 x 21, 5.45m', w:145, t:21, len:5.45, price:209.99, gap:6, fix:'camoClips', per:1, col:'#9b7653'},
+  evaApex:       {cat:'board', name:'Eva-Last Apex Plus 190 x 24, 5.45m', w:190, t:24, len:5.45, price:248.99, gap:6, fix:'camoClips', per:1, col:'#8c7a66'},
+  everdeck:      {cat:'board', name:'Everdeck 137 x 23, 5.4m', w:137, t:23, len:5.4, price:126.99, gap:6, fix:'camoClips', per:1, col:'#7a6450'},
+  modwoodNG:     {cat:'board', name:'ModWood Natural Grain 137 x 23, 5.4m', w:137, t:23, len:5.4, price:114.99, gap:6, fix:'camoClips', per:1, col:'#8d6e52'},
+  modwoodXG:     {cat:'board', name:'ModWood Xtreme Guard 137 x 23, 5.4m', w:137, t:23, len:5.4, price:135.99, gap:6, fix:'camoClips', per:1, col:'#6f655c'},
+  deckoVoyage:   {cat:'board', name:'Deckorators Voyage 140 x 22, 5.8m', w:140, t:22, len:5.8, price:211.99, gap:6, fix:'camoClips', per:1, col:'#7c6f63'},
+  // framing, H3 MGP10 pine, priced per length
+  'pine90x45':  {cat:'frame', name:'H3 pine MGP10 90 x 45', lengths:{3.6:26.99, 4.2:31.99, 4.8:35.99, 5.4:40.99, 6.0:48.99}},
+  'pine90x35':  {cat:'frame', name:'H3 pine MGP10 90 x 35', lengths:{6.0:38.99}},
+  'pine140x45': {cat:'frame', name:'H3 pine MGP10 140 x 45', lengths:{4.8:61.99, 6.0:76.99}},
+  'pine190x45': {cat:'frame', name:'H3 pine MGP10 190 x 45', lengths:{4.8:82.99, 6.0:103.99}},
+  postH4:       {cat:'frame', name:'H4 pine post 90 x 90', lengths:{2.4:66.99, 3.0:83.99, 3.6:99.99}},
+  // footings and fixings
+  stirrupL:     {cat:'fix', name:'Galv L stirrup 90 x 90', sizes:{100:8.19, 150:11.69, 200:8.89, 300:10.89, 450:12.59, 600:13.59}},
+  concrete:     {cat:'fix', name:'Concrete dry-mix 20kg bag', price:7.99, unit:'bag'},
+  bolts:        {cat:'fix', name:'M10 x 100 cup head bolts, box of 50', price:25.99, unit:'box', pack:50},
+  tripleGrip:   {cat:'fix', name:'Pryda triple grips galv, box of 50', price:46.69, unit:'box', pack:50},
+  tape:         {cat:'fix', name:'Vapourseal joist tape 50mm x 20m', price:35.29, unit:'roll', pack:20},
+  screwSS65:    {cat:'fix', name:'Decking screws 10g 65mm 304SS, box of 1000', price:170.49, unit:'box', pack:1000},
+  camoClips:    {cat:'fix', name:'CAMO hidden clips, box of 450', price:439.99, unit:'box', pack:450},
+  // fascia
+  fasciaMerbau188: {cat:'fascia', name:'Merbau fascia 188 x 30', lengths:{3.0:161.66, 3.6:194.00, 4.2:226.33, 4.8:258.66, 5.4:291.00, 6.0:323.33}},
+  fasciaPine188:   {cat:'fascia', name:'Primed pine fascia 188 x 30', lengths:{3.6:90.79, 4.2:105.99, 4.8:121.09, 5.4:136.19, 6.0:151.39, 7.2:181.59}},
+  fasciaEva150:    {cat:'fascia', name:'Eva-Last Infinity fascia 150 x 12', lengths:{4.8:83.99}},
+  // finishing
+  oil10:        {cat:'other', name:'Intergrain Ultradeck timber oil 10L', price:342.99, unit:'tin'}
+};
+const FASCIAS = [['none','No fascia'],['boards','Decking boards (2 rows)'],['fasciaMerbau188','Merbau fascia 188 x 30'],['fasciaPine188','Primed pine fascia 188 x 30'],['fasciaEva150','Eva-Last fascia 150 x 12']];
+// Hyne T3 Green+ MGP10 deck joist table, maximum span in mm at 450 centres: [single span, continuous span]
+const JOIST_SPANS = {'90x35':[900,1500], '90x45':[1400,1800], '140x45':[2600,3000], '190x45':[3600,4100]};
+const DEFAULT_RULES = {joistSpacing:400, joistSize:'90x45', bearerSize:'90x45', postSpacing:1200, bearerInset:150, waste:5, wasteLm:10, concreteBags:2, rise:175, going:290, oilCover:12, coats:2};
+const DEFAULT_RATES = {markup:20, buildM2:150, frameLm:25, fasciaLm:30, stepLm:180, balustradeLm:380, demoM2:45, skipBin:450, oilM2:25};
+const RULE_TEXT = {joistSpacing:'Joist spacing (mm)', joistSize:'Joist size', bearerSize:'Bearer size', postSpacing:'Footing spacing along a bearer (mm)', bearerInset:'Joist overhang past the end bearer (mm)',
+  waste:'Waste on boards sold by length (%)', wasteLm:'Waste on random length boards (%)', concreteBags:'Concrete bags per footing', rise:'Step rise (mm)', going:'Step going (mm)', oilCover:'Oil coverage (m² per litre per coat)', coats:'Coats of oil'};
+const RATE_TEXT = {markup:'Markup on materials (%)', buildM2:'Build labour per m²', frameLm:'Picture frame labour per metre', fasciaLm:'Fascia labour per metre', stepLm:'Steps labour per metre of tread',
+  balustradeLm:'Balustrade per metre (supply and install)', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m²'};
+let designId = '', dzDrag = null, dzSel = -1, dzLayer = 'boards';
+
+function rules(){ return Object.assign({}, DEFAULT_RULES, state.settings.rules || {}); }
+function rates(){ return Object.assign({}, DEFAULT_RATES, state.settings.rates || {}); }
+function prod(k){ return PRODUCTS[k]; }
+function priceOf(k, size){ // supplier price inc GST, with your edits from the price list
+  const p = PRODUCTS[k], multi = p.lengths || p.sizes;
+  if (size != null) size = p.lengths ? (+size).toFixed(1) : String(+size);
+  const P = state.settings.prices || {}, key = size == null ? k : k + '@' + size;
+  if (P[key] != null && P[key] !== '') return +P[key];
+  if (size == null) return p.price;
+  const z = Object.keys(multi).find(x => +x === +size);
+  return z == null ? 0 : multi[z];
+}
+function curDesign(){ return state.designs.find(x => x.id === designId); }
+function mm(n){ return Math.round(n).toLocaleString('en-AU'); }
+function m2(n){ return (Math.round(n * 10) / 10).toLocaleString('en-AU'); }
+
+/* geometry */
+function bbox(P){
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const b = {x0: Math.min.apply(null, xs), y0: Math.min.apply(null, ys), x1: Math.max.apply(null, xs), y1: Math.max.apply(null, ys)};
+  b.w = b.x1 - b.x0; b.h = b.y1 - b.y0; return b;
+}
+function polyArea(P){ let a = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; }); return a / 2; }
+function inside(P, x, y){
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const a = P[i], b = P[j];
+    if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+// where a line crosses the deck: horiz = the line y = c, otherwise x = c. Returns [from, to] pieces along the line
+function cutAt(P, horiz, c){
+  const xs = [];
+  P.forEach((p, i) => {
+    const q = P[(i + 1) % P.length];
+    const pa = horiz ? p[1] : p[0], qa = horiz ? q[1] : q[0], pb = horiz ? p[0] : p[1], qb = horiz ? q[0] : q[1];
+    if ((pa <= c && qa > c) || (qa <= c && pa > c)) xs.push(pb + (c - pa) / (qa - pa) * (qb - pb));
+  });
+  xs.sort((a, b) => a - b);
+  const out = [];
+  for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1) out.push([xs[i], xs[i + 1]]);
+  return out;
+}
+function andSegs(A, B){
+  const out = [];
+  A.forEach(a => B.forEach(b => { const s = Math.max(a[0], b[0]), e = Math.min(a[1], b[1]); if (e - s > 1) out.push([s, e]); }));
+  return out;
+}
+// the same line, but on the deck shrunk in by r all round (the field inside a picture frame)
+function erodedCut(P, horiz, c, r){
+  let S = cutAt(P, horiz, c);
+  const at = [c - r, c + r];
+  P.forEach(p => { const a = horiz ? p[1] : p[0]; if (a > c - r && a < c + r) at.push(a - 0.5, a + 0.5); });
+  at.forEach(y => { S = andSegs(S, cutAt(P, horiz, y)); });
+  return S.map(s => [s[0] + r, s[1] - r]).filter(s => s[1] - s[0] > 1);
+}
+// cut a list of pieces (mm) from stock lengths (mm), reusing offcuts. lap = overlap where a piece is longer than any stock
+function packPieces(pieces, stock, lap){
+  stock = stock.slice().sort((a, b) => a - b);
+  const max = stock[stock.length - 1], list = [], out = {}, offcuts = [];
+  pieces.forEach(p => { p = Math.round(p); while (p > max) { list.push(max); p -= max - (lap || 0); } if (p > 20) list.push(p); });
+  list.sort((a, b) => b - a).forEach(p => {
+    let best = -1;
+    offcuts.forEach((o, i) => { if (o >= p && (best < 0 || o < offcuts[best])) best = i; });
+    if (best >= 0) { offcuts[best] -= p + 5; return; }
+    const L = stock.find(s => s >= p) || max;
+    out[L] = (out[L] || 0) + 1;
+    if (L - p - 5 >= 300) offcuts.push(L - p - 5);
+  });
+  return out;
+}
+
+/* the whole take-off: geometry, quantities and prices for one design */
+function dzCalc(d){
+  const R = rules(), RT = rates(), swap = d.dir === 'v';
+  const toP = p => swap ? [p[1], p[0]] : [p[0], p[1]];
+  const P = d.pts.map(toP), n = P.length, bb = bbox(P);
+  const bp = prod(d.board) || prod('merbau140rl'), byLm = bp.unit === 'lm';
+  const gap = bp.gap, cover = bp.w + gap;
+  const edges = P.map((p, i) => { const q = P[(i + 1) % n]; return {i: i, a: p, b: q, len: Math.hypot(q[0] - p[0], q[1] - p[1]), house: d.house.indexOf(i) >= 0}; });
+  const perim = edges.reduce((s, e) => s + e.len, 0), exposed = edges.filter(e => !e.house), exposedLen = exposed.reduce((s, e) => s + e.len, 0);
+  const area = Math.abs(polyArea(P)) / 1e6;
+  const warn = [];
+  // board rows run along x (in working space)
+  const fw = d.frame ? cover : 0, rows = [];
+  for (let i = 0; bb.y0 + i * cover < bb.y1; i++) {
+    const c = bb.y0 + (i + 0.5) * cover;
+    const segs = fw ? erodedCut(P, true, c, fw) : cutAt(P, true, Math.min(c, bb.y1 - 1));
+    if (segs.length) rows.push({c: c, segs: segs});
+  }
+  const runs = []; rows.forEach(r => r.segs.forEach(s => runs.push(s[1] - s[0])));
+  // joists run across the boards
+  const jSize = d.joist || R.joistSize, bSize = d.bearer || R.bearerSize;
+  const jDepth = +jSize.split('x')[0], bDepth = +bSize.split('x')[0];
+  const nJ = Math.max(1, Math.ceil(bb.w / R.joistSpacing)), jGap = bb.w / nJ, joists = [];
+  for (let i = 1; i < nJ; i++) { const c = bb.x0 + i * jGap; const segs = cutAt(P, false, c); if (segs.length) joists.push({c: c, segs: segs}); }
+  // bearers run with the boards, under every edge the joists end on, close enough together for the joist span table
+  const span = JOIST_SPANS[jSize] || JOIST_SPANS['90x45'], inset = R.bearerInset, cands = [];
+  edges.forEach(e => { if (Math.abs(e.a[1] - e.b[1]) < 1 && e.len > 1) { const mx = (e.a[0] + e.b[0]) / 2, y = e.a[1]; cands.push(inside(P, mx, y + 1) ? y + inset : y - inset); } });
+  if (!cands.length) cands.push(bb.y0 + inset, bb.y1 - inset);
+  cands.sort((a, b) => a - b);
+  const ys = []; cands.forEach(y => { if (!ys.length || y - ys[ys.length - 1] > 150) ys.push(y); });
+  const fill = lim => { const out = []; ys.forEach((y, i) => { if (i) { const g = y - ys[i - 1], k = Math.ceil(g / lim); for (let j = 1; j < k; j++) out.push(ys[i - 1] + g * j / k); } out.push(y); }); return out; };
+  let bys = fill(span[1]);
+  if (bys.length === 2 && bys[1] - bys[0] > span[0]) bys = [bys[0], (bys[0] + bys[1]) / 2, bys[1]];
+  const bearers = [], foot = [];
+  bys.forEach(y => {
+    const segs = cutAt(P, true, y).map(s => [s[0] + inset, s[1] - inset]).filter(s => s[1] - s[0] > 100);
+    if (!segs.length) return;
+    const b = {c: y, segs: segs, posts: []};
+    segs.forEach(s => {
+      const len = s[1] - s[0], k = Math.max(2, Math.ceil(len / R.postSpacing) + 1);
+      for (let i = 0; i < k; i++) { const x = s[0] + len * i / (k - 1); foot.push([x, y]); b.posts.push(x); }
+      b.each = len / (k - 1);
+    });
+    bearers.push(b);
+  });
+  let jb = 0; joists.forEach(j => bys.forEach(y => { if (inside(P, j.c, y)) jb++; })); jb += bearers.reduce((s, b) => s + b.segs.length * 2, 0);
+  let bj = 0; runs.forEach(r => { bj += Math.floor(r / jGap) + 1; }); if (fw) bj += Math.ceil(perim / R.joistSpacing);
+  // height: bearers sit on stirrups or posts under the joists
+  const clear = d.height - bp.t - jDepth - bDepth;
+  if (clear < 0) warn.push('Too low for bearers under joists (needs ' + mm(bp.t + jDepth + bDepth) + 'mm). Hang the joists off the bearers or use a low profile frame, and adjust the take-off.');
+
+  // ---- materials ----
+  const L = [];
+  const add = (grp, k, name, qty, each, unit) => { if (qty > 0) L.push({grp: grp, k: k, name: name, qty: qty, each: each, unit: unit || '', cost: qty * each}); };
+  const addPieces = (grp, k, pieces, lap, role) => {
+    const p = prod(k), lens = Object.keys(p.lengths).map(Number);
+    const out = packPieces(pieces, lens.map(x => Math.round(x * 1000)), lap);
+    Object.keys(out).sort((a, b) => a - b).forEach(mmL => { const len = (+mmL / 1000).toFixed(1); add(grp, k, (role ? role + ': ' : '') + p.name + ', ' + len + 'm', out[mmL], priceOf(k, len), 'lengths'); });
+  };
+  // boards: field, frame, steps, board fascia
+  const boardPieces = runs.slice();
+  if (fw) edges.forEach(e => boardPieces.push(e.len));
+  let stepBoards = 0, stepLm = 0; const stringers = [];
+  d.steps.forEach(s => {
+    const w = +s.w || 0, k = Math.max(1, +s.n || 1); if (!w) return;
+    for (let i = 0; i < k * 3; i++) boardPieces.push(w); // two boards per tread and one on the riser
+    stepBoards += k * 3; stepLm += w * k / 1000;
+    const len = Math.hypot(k * R.rise, k * R.going) + 300, cnt = Math.ceil(w / 450) + 1;
+    for (let i = 0; i < cnt; i++) stringers.push(len);
+  });
+  if (d.fascia === 'boards') exposed.forEach(e => { boardPieces.push(e.len, e.len); });
+  const boardLm = boardPieces.reduce((s, p) => s + p, 0) / 1000;
+  if (byLm) add('Decking', d.board, bp.name, Math.ceil(boardLm * (1 + R.wasteLm / 100)), priceOf(d.board), 'lm');
+  else {
+    const cnt = packPieces(boardPieces, [bp.len * 1000], 0)[Math.round(bp.len * 1000)] || 0;
+    add('Decking', d.board, bp.name, Math.ceil(cnt * (1 + R.waste / 100)), priceOf(d.board), 'boards');
+  }
+  const fx = prod(bp.fix); if (fx) add('Decking', bp.fix, fx.name, Math.ceil((bj + stepBoards * 3) * bp.per / fx.pack), priceOf(bp.fix), fx.unit);
+  // frame
+  const jPieces = []; joists.forEach(j => j.segs.forEach(s => jPieces.push(s[1] - s[0])));
+  edges.forEach(e => jPieces.push(e.len)); // rim joists all round
+  if (fw) edges.forEach(e => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push(e.len); }); // doubled joists where the field boards stop
+  addPieces('Frame', 'pine' + jSize, jPieces, 300, 'Joists');
+  const bPieces = []; bearers.forEach(b => b.segs.forEach(s => bPieces.push(s[1] - s[0])));
+  addPieces('Frame', 'pine' + bSize, bPieces, 0, 'Bearers');
+  if (stringers.length) addPieces('Frame', 'pine190x45', stringers, 0, 'Stringers');
+  const jLm = jPieces.reduce((s, p) => s + p, 0) / 1000;
+  add('Frame', 'tripleGrip', prod('tripleGrip').name, Math.ceil(jb / 50), priceOf('tripleGrip'), 'boxes');
+  add('Frame', 'tape', prod('tape').name, Math.ceil(jLm / 20), priceOf('tape'), 'rolls');
+  // footings
+  let stirrup = '';
+  if (foot.length) {
+    if (clear <= 500) {
+      const sizes = Object.keys(prod('stirrupL').sizes).map(Number).sort((a, b) => a - b);
+      const s = sizes.find(z => z >= Math.max(0, clear) + 100) || sizes[sizes.length - 1];
+      stirrup = s + 'mm L stirrups';
+      add('Footings', 'stirrupL', prod('stirrupL').name + ', ' + s + 'mm leg', foot.length, priceOf('stirrupL', s), 'each');
+    } else {
+      stirrup = '90 x 90 H4 posts';
+      addPieces('Footings', 'postH4', foot.map(() => clear + 450), 0, 'Posts');
+      add('Footings', 'bolts', prod('bolts').name, Math.ceil(foot.length * 2 / 50), priceOf('bolts'), 'boxes');
+    }
+    add('Footings', 'concrete', prod('concrete').name, foot.length * R.concreteBags, priceOf('concrete'), 'bags');
+  }
+  // fascia
+  if (d.fascia && d.fascia !== 'none' && d.fascia !== 'boards' && prod(d.fascia)) addPieces('Fascia', d.fascia, exposed.map(e => e.len), 0);
+  // oil
+  if (d.oil && bp.timber) add('Finish', 'oil10', prod('oil10').name, Math.ceil(area * R.coats / R.oilCover / 10), priceOf('oil10'), 'tins');
+
+  // ---- labour and extras, ex GST ----
+  const LB = [];
+  const lab = (name, qty, rate, unit) => { if (qty > 0 && rate) LB.push({name: name, qty: qty, rate: +rate, unit: unit, total: qty * rate}); };
+  lab('Build deck: frame, footings and boards', Math.round(area * 10) / 10, RT.buildM2, 'm²');
+  if (fw) lab('Picture frame border', Math.round(perim / 100) / 10, RT.frameLm, 'm');
+  if (d.fascia && d.fascia !== 'none') lab('Fascia', Math.round(exposedLen / 100) / 10, RT.fasciaLm, 'm');
+  lab('Steps', Math.round(stepLm * 10) / 10, RT.stepLm, 'm of tread');
+  lab('Balustrade, supply and install', +d.balustrade || 0, RT.balustradeLm, 'm');
+  lab('Demolition and removal', +d.demo || 0, RT.demoM2, 'm²');
+  lab('Skip bin', +d.skips || 0, RT.skipBin, 'bins');
+  if (d.oil && bp.timber) lab('Oiling', Math.round(area * 10) / 10, RT.oilM2, 'm²');
+  d.extras.forEach(x => lab(x.desc || 'Extra', +x.qty || 0, +x.price || 0, ''));
+
+  const matInc = L.reduce((s, l) => s + l.cost, 0), matEx = matInc / (1 + GST_RATE), matSell = matEx * (1 + (+RT.markup || 0) / 100);
+  const labEx = LB.reduce((s, l) => s + l.total, 0), subEx = matSell + labEx, total = Math.round(subEx * (1 + GST_RATE));
+  // drawing geometry back in real space
+  const back = (a, b) => swap ? [b, a] : [a, b];
+  const seg = (horizW, c, s) => horizW ? back(s[0], c).concat(back(s[1], c)) : back(c, s[0]).concat(back(c, s[1]));
+  return {area: area, perim: perim, exposedLen: exposedLen, bp: bp, cover: cover, gap: gap, rows: rows, runs: runs, jSize: jSize, bSize: bSize, jGap: jGap, spanUsed: span,
+    clear: clear, stirrup: stirrup, warn: warn, lines: L, labour: LB, matInc: matInc, matEx: matEx, matSell: matSell, labEx: labEx, subEx: subEx, total: total,
+    boardLm: boardLm, footCount: foot.length, bearerCount: bearers.length, joistCount: joists.length,
+    draw: {
+      rows: rows.map(r => ({c: r.c, segs: r.segs})), swap: swap, back: back,
+      joists: joists.map(j => j.segs.map(s => seg(false, j.c, s))).flat(),
+      bearers: bearers.map(b => ({c: b.c, posts: b.posts.length, each: b.each, lines: b.segs.map(s => seg(true, b.c, s))})),
+      foot: foot.map(f => back(f[0], f[1])), bys: bys
+    }};
+}
+const GST_RATE = 0.1;
+
+/* plan drawing as SVG. o: {boards, frame, dims, handles, print} */
+function planSvg(d, g, o){
+  const B = bbox(d.pts), size = Math.max(B.w, B.h, 2000), pad = size * 0.14 + 300;
+  const fs = size / (o.print ? 40 : 30), sw = size / 900;
+  const vb = [B.x0 - pad, B.y0 - pad, B.w + pad * 2, B.h + pad * 2];
+  const pts = d.pts.map(p => p.join(',')).join(' ');
+  const t = (x, y, s, extra) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="middle"' + (extra || '') + '>' + esc(s) + '</text>';
+  let s = '<svg class="plansvg" id="dzSvg" viewBox="' + vb.join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
+  const col = o.boards ? g.bp.col : '#eef2ec';
+  s += '<polygon points="' + pts + '" fill="' + col + '" fill-opacity="' + (o.boards ? 0.9 : 1) + '"/>';
+  if (o.boards) {
+    const dr = g.draw, half = g.cover / 2;
+    s += '<g fill="' + col + '" stroke="rgba(0,0,0,.35)" stroke-width="' + sw * 0.6 + '">';
+    dr.rows.forEach(r => r.segs.forEach(q => {
+      const a = dr.back(q[0], r.c - half), b = dr.back(q[1], r.c + half - g.gap);
+      s += '<rect x="' + Math.min(a[0], b[0]) + '" y="' + Math.min(a[1], b[1]) + '" width="' + Math.abs(b[0] - a[0]) + '" height="' + Math.abs(b[1] - a[1]) + '" fill-opacity="0.95"/>';
+    }));
+    s += '</g>';
+    if (d.frame) s += '<polygon points="' + pts + '" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="' + g.cover * 2 + '" stroke-linejoin="miter" clip-path="url(#dzClip)"/>' +
+      '<clipPath id="dzClip"><polygon points="' + pts + '"/></clipPath>';
+  }
+  if (o.frame) {
+    const dr = g.draw;
+    s += '<g stroke="#2a64a8" stroke-width="' + sw * 1.2 + '" stroke-dasharray="' + sw * 6 + ' ' + sw * 4 + '">' + dr.joists.map(l => '<line x1="' + l[0] + '" y1="' + l[1] + '" x2="' + l[2] + '" y2="' + l[3] + '"/>').join('') + '</g>';
+    s += '<g stroke="#8a4b12" stroke-width="' + sw * 4 + '">' + dr.bearers.map(b => b.lines.map(l => '<line x1="' + l[0] + '" y1="' + l[1] + '" x2="' + l[2] + '" y2="' + l[3] + '"/>').join('')).join('') + '</g>';
+    const fz = 200;
+    s += '<g fill="#3d3d3d">' + dr.foot.map(f => '<rect x="' + (f[0] - fz / 2) + '" y="' + (f[1] - fz / 2) + '" width="' + fz + '" height="' + fz + '"/>').join('') + '</g>';
+    if (o.dims) { // bearer labels and spacing
+      dr.bearers.forEach((b, i) => {
+        const l = b.lines[0], mid = [(l[0] + l[2]) / 2, (l[1] + l[3]) / 2];
+        const lx = mid[0] + (dr.swap ? fs * 0.9 : 0), ly = mid[1] + (dr.swap ? 0 : fs * 0.9);
+        s += t(lx, ly, 'B' + (i + 1) + ': ' + b.posts + ' footings @ ' + mm(b.each || 0), ' fill="#8a4b12" font-weight="bold"' + (dr.swap ? ' transform="rotate(-90 ' + lx + ' ' + ly + ')"' : ''));
+      });
+      const ys = dr.bys, edgeX = (dr.swap ? B.y0 : B.x0) - pad * 0.8;
+      ys.forEach((y, i) => { if (i) { const m = (y + ys[i - 1]) / 2, p = dr.back(edgeX, m); s += t(p[0], p[1], mm(y - ys[i - 1]), ' fill="#8a4b12"'); } });
+    }
+    s += '<polygon points="' + pts + '" fill="none" stroke="#2a64a8" stroke-width="' + sw * 2.5 + '"/>';
+  }
+  // outline, house edges and lengths
+  const ccw = polyArea(d.pts) < 0;
+  d.pts.forEach((p, i) => {
+    const q = d.pts[(i + 1) % d.pts.length], house = d.house.indexOf(i) >= 0;
+    s += '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" stroke="' + (house ? '#555' : '#1c2420') + '" stroke-width="' + sw * (house ? 9 : 2.5) + '"' + (house ? ' stroke-dasharray="' + sw * 12 + ' ' + sw * 6 + '"' : '') + '/>';
+    if (o.dims !== false) {
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1]); if (len < 1) return;
+      let nx = (q[1] - p[1]) / len, ny = -(q[0] - p[0]) / len; if (ccw) { nx = -nx; ny = -ny; }
+      const off = fs * 1.5, mx = (p[0] + q[0]) / 2 + nx * off, my = (p[1] + q[1]) / 2 + ny * off;
+      s += t(mx, my, mm(len) + (house ? ' (house)' : ''), ' fill="#1c2420"');
+    }
+  });
+  if (o.frame && !o.print) s += t(B.x0 + B.w / 2, B.y1 + pad * 0.62, 'Joists ' + g.jSize + ' @ ' + mm(g.jGap) + ' max · Bearers ' + g.bSize, ' fill="#2a64a8"');
+  if (o.boards && !o.frame) s += t(B.x0 + B.w / 2, B.y1 + pad * 0.62, 'Boards run ' + (d.dir === 'v' ? 'up and down the page' : 'across the page'), ' fill="#5f6b65"');
+  if (o.handles) {
+    const r = size / 70;
+    d.pts.forEach((p, i) => { const q = d.pts[(i + 1) % d.pts.length]; s += '<g class="mid" data-act="dzMid" data-ei="' + i + '"><circle cx="' + (p[0] + q[0]) / 2 + '" cy="' + (p[1] + q[1]) / 2 + '" r="' + r * 0.7 + '"/><text x="' + (p[0] + q[0]) / 2 + '" y="' + (p[1] + q[1]) / 2 + '" font-size="' + r + '" text-anchor="middle" dominant-baseline="central">+</text></g>'; });
+    d.pts.forEach((p, i) => { s += '<circle class="vx' + (i === dzSel ? ' sel' : '') + '" data-vi="' + i + '" cx="' + p[0] + '" cy="' + p[1] + '" r="' + r + '"/>'; });
+  }
+  return s + '</svg>';
+}
+
+/* shape templates, sizes in metres */
+function tplPoints(tp){
+  const L = Math.max(0.3, +tp.L || 0) * 1000, W = Math.max(0.3, +tp.W || 0) * 1000;
+  const a = Math.min(L - 300, Math.max(100, (+tp.a || 0) * 1000)), b = Math.min(W - 300, Math.max(100, (+tp.b || 0) * 1000));
+  if (tp.kind === 'L') return [[0, 0], [L - a, 0], [L - a, b], [L, b], [L, W], [0, W]];
+  return [[0, 0], [L, 0], [L, W], [0, W]];
+}
+function overviewText(d, g){
+  const bits = ['Supply and install a ' + m2(g.area) + ' m² deck in ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on a treated pine frame (' + g.jSize + ' joists at ' + rules().joistSpacing + 'mm centres) on concrete footings.'];
+  if (d.frame) bits.push('Picture frame border around the deck.');
+  if (d.fascia && d.fascia !== 'none') bits.push('Fascia to the exposed edges (' + (FASCIAS.find(f => f[0] === d.fascia) || ['', ''])[1].toLowerCase() + ').');
+  const st = d.steps.filter(s => +s.w); if (st.length) bits.push(st.map(s => s.n + ' step' + pl(+s.n) + ' ' + (s.w / 1000).toFixed(1) + 'm wide').join(', ') + '.');
+  if (+d.balustrade) bits.push(d.balustrade + 'm of balustrade.');
+  if (+d.demo) bits.push('Demolition and removal of the existing deck (' + d.demo + ' m²).');
+  if (+d.skips) bits.push(d.skips + ' skip bin' + pl(+d.skips) + ' for rubbish.');
+  if (d.oil && g.bp.timber) bits.push('Deck oiled, ' + rules().coats + ' coats.');
+  d.extras.forEach(x => { if (x.desc) bits.push(x.desc + '.'); });
+  return bits.join(' ');
+}
+
+/* views */
+function renderDesigns(){
+  const list = state.designs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+  let h = '<div class="viewhead"><div><h1>Deck designs</h1><p class="sub" style="margin:0">Draw the deck, get the materials and the price, print the site drawings and the client quote.</p></div>' +
+    '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrices">Price list and rules</button><button type="button" class="btn primary" data-act="dzNew">+ New design</button></div></div>';
+  if (!list.length) return h + '<p class="empty">No designs yet. Start one here, or from a lead with <b>Design a deck</b>.</p>';
+  return h + '<div class="list">' + list.map(x => {
+    const l = x.leadId ? find(x.leadId) : null, g = dzCalc(x);
+    return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + (l ? esc(l.name) + ' · ' : '') + m2(g.area) + ' m² · ' + esc(g.bp.name.replace(/, \d.*$/, '')) + '</span>' +
+      '<span class="right"><b>' + cash(g.total) + '</b> · ' + nice(x.updated) + '</span></div>';
+  }).join('') + '</div>';
+}
+function renderDesign(){
+  const d = curDesign();
+  if (!d) { view = 'designs'; return renderDesigns(); }
+  const R = rules(), opt = (v, list) => list.map(o => '<option value="' + o[0] + '"' + (String(v) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
+  const boards = Object.keys(PRODUCTS).filter(k => PRODUCTS[k].cat === 'board').map(k => [k, PRODUCTS[k].name]);
+  const leads = state.leads.filter(l => l.stage !== 'lost' || l.id === d.leadId).sort((a, b) => a.name.localeCompare(b.name)).map(l => [l.id, l.name + (l.suburb ? ', ' + l.suburb : '')]);
+  const sizes = Object.keys(JOIST_SPANS).map(k => [k, k + (k === R.joistSize ? ' (your default)' : '')]);
+  const bsizes = ['90x45','140x45','190x45'].map(k => [k, k + (k === R.bearerSize ? ' (your default)' : '')]);
+  const tp = d.tpl;
+  const f = (label, html) => '<label>' + label + html + '</label>';
+  const num = (k, v, step, extra) => '<input type="number" data-dz="' + k + '" value="' + (v === 0 ? 0 : (v || '')) + '" step="' + (step || 'any') + '" min="0"' + (extra || '') + '>';
+  let h = '<div class="viewhead"><div><button type="button" class="linkbtn" data-act="dzBack">&lsaquo; All designs</button>' +
+    '<h1 style="margin-top:4px"><input class="titlein" data-dz="name" value="' + esc(d.name) + '" aria-label="Design name"></h1></div>' +
+    '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrint" data-kind="site">Site drawings</button><button type="button" class="btn" data-act="dzPrint" data-kind="order">Materials list</button>' +
+    '<button type="button" class="btn" data-act="dzPrint" data-kind="client">Client quote</button>' + (d.leadId ? '<button type="button" class="btn primary" data-act="dzUse">Use this price on the lead</button>' : '') + '</div></div>';
+  h += '<div class="dz"><div class="dzplan"><div class="segbtn" style="margin-bottom:8px">' +
+    [['shape','Shape'],['boards','Boards'],['frame','Frame']].map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+    '<div id="dzPlan"></div><p class="meta" id="dzHint"></p></div>';
+  h += '<div class="dzside">' +
+    '<section class="panel"><h2>Client</h2>' + f('', '<select data-dz="leadId"><option value="">Not linked to a lead</option>' + opt(d.leadId, leads) + '</select>') + '</section>' +
+    '<section class="panel"><h2>Shape</h2><div class="seg">' + [['rect','Rectangle'],['L','L-shape'],['custom','Drawn by hand']].map(k => '<label><input type="radio" name="dzk" data-dz="tpl.kind" value="' + k[0] + '"' + (tp.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div>' +
+      (tp.kind !== 'custom' ? '<div class="grid2">' + f('Length (m)', num('tpl.L', tp.L, 0.01)) + f('Width (m)', num('tpl.W', tp.W, 0.01)) +
+        (tp.kind === 'L' ? f('Cut-out length (m)', num('tpl.a', tp.a, 0.01)) + f('Cut-out width (m)', num('tpl.b', tp.b, 0.01)) : '') + '</div>' : '') +
+      '<p class="sub">Drag the corners on the plan to change the shape (it snaps to 50mm). Tap a + to add a corner. Sides against the house get no fascia.</p>' +
+      '<div class="edges">' + d.pts.map((p, i) => { const q = d.pts[(i + 1) % d.pts.length]; return '<label class="chip' + (d.house.indexOf(i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzhouse="' + i + '"' + (d.house.indexOf(i) >= 0 ? ' checked' : '') + '> Side ' + (i + 1) + ': ' + mm(Math.hypot(q[0] - p[0], q[1] - p[1])) + ' against house</label>'; }).join('') + '</div>' +
+      (dzSel >= 0 && d.pts.length > 3 ? '<button type="button" class="btn small" data-act="dzDelCorner">Remove selected corner</button>' : '') + '</section>' +
+    '<section class="panel"><h2>Decking</h2>' + f('Boards', '<select data-dz="board">' + opt(d.board, boards) + '</select>') +
+      '<div class="grid2">' + f('Boards run', '<select data-dz="dir">' + opt(d.dir, [['h','Across the plan'],['v','Up and down the plan']]) + '</select>') +
+      f('Fascia', '<select data-dz="fascia">' + opt(d.fascia, FASCIAS) + '</select>') + '</div>' +
+      '<div class="checks"><label><input type="checkbox" data-dz="frame"' + (d.frame ? ' checked' : '') + '> Picture frame border</label>' +
+      '<label><input type="checkbox" data-dz="oil"' + (d.oil ? ' checked' : '') + '> Oil it (timber only)</label></div></section>' +
+    '<section class="panel"><h2>Frame</h2><div class="grid2">' + f('Deck height to top of boards (mm)', num('height', d.height, 10)) +
+      f('Joists', '<select data-dz="joist"><option value="">Default (' + R.joistSize + ')</option>' + opt(d.joist, sizes) + '</select>') +
+      f('Bearers', '<select data-dz="bearer"><option value="">Default (' + R.bearerSize + ')</option>' + opt(d.bearer, bsizes) + '</select>') + '</div></section>' +
+    '<section class="panel"><h2>Steps, balustrade, demo</h2>' +
+      d.steps.map((s, i) => '<div class="grid3 rowin">' + f('Step width (mm)', '<input type="number" data-dzstep="' + i + ':w" value="' + (s.w || '') + '" step="10">') + f('Number of steps', '<input type="number" data-dzstep="' + i + ':n" value="' + (s.n || 1) + '" min="1">') +
+        '<button type="button" class="btn small danger" data-act="dzDelStep" data-i="' + i + '">Remove</button></div>').join('') +
+      '<button type="button" class="btn small" data-act="dzAddStep">+ Add steps</button>' +
+      '<div class="grid3" style="margin-top:12px">' + f('Balustrade (m)', num('balustrade', d.balustrade, 0.1)) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>' +
+    '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced ex GST.</p>' +
+      d.extras.map((x, i) => '<div class="grid3 rowin">' + f('What', '<input data-dzextra="' + i + ':desc" value="' + esc(x.desc) + '">') + f('Qty', '<input type="number" data-dzextra="' + i + ':qty" value="' + (x.qty || '') + '" step="any">') +
+        f('Price each ($)', '<input type="number" data-dzextra="' + i + ':price" value="' + (x.price || '') + '" step="any">') + '<button type="button" class="btn small danger" data-act="dzDelExtra" data-i="' + i + '">Remove</button></div>').join('') +
+      '<button type="button" class="btn small" data-act="dzAddExtra">+ Add an item</button></section>' +
+    '<section class="panel"><h2>Wording for the client quote</h2><p class="sub">Leave blank to use the wording made from the design.</p><textarea data-dz="overview" placeholder="' + esc(overviewText(d, dzCalc(d))) + '">' + esc(d.overview) + '</textarea></section>' +
+    '<div class="actions"><button type="button" class="btn" data-act="dzDup">Copy this design</button><span class="spacer"></span><button type="button" class="btn danger" data-act="dzDel">Delete design</button></div>' +
+  '</div></div>';
+  h += '<div id="dzQty"></div>';
+  return h;
+}
+function dzQty(d, g){
+  const R = rates();
+  let h = '<section class="section" style="max-width:none;margin-top:18px"><h2>Quantities and price</h2>';
+  if (g.warn.length) h += g.warn.map(w => '<p class="warnline">' + esc(w) + '</p>').join('');
+  h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim / 1000 * 1000) + 'mm around') + tile(g.joistCount + ' + rims', 'Joists ' + g.jSize, '@ ' + mm(g.jGap) + 'mm') +
+    tile(g.bearerCount, 'Bearers ' + g.bSize, 'max joist span ' + mm(g.spanUsed[1])) + tile(g.footCount, 'Footings', g.stirrup) + tile(cash(g.total), 'Quote total inc GST', cash(Math.round(g.total / Math.max(g.area, 0.1))) + ' per m²') + '</div>';
+  h += '<div class="tablewrap"><table><thead><tr><th>Materials (Decking Perth, inc GST)</th><th>Qty</th><th></th><th>Each</th><th>Cost</th></tr></thead><tbody>' +
+    g.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(l.each) + '</td><td>' + cash(Math.round(l.cost * 100) / 100) + '</td></tr>').join('') +
+    '<tr><td colspan="4"><b>Materials cost</b> <span class="meta">' + cash(Math.round(g.matEx)) + ' ex GST, plus ' + R.markup + '% markup</span></td><td><b>' + cash(Math.round(g.matInc)) + '</b></td></tr></tbody></table></div>';
+  h += '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Labour and other items (ex GST)</th><th>Qty</th><th></th><th>Rate</th><th>Total</th></tr></thead><tbody>' +
+    (g.labour.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(l.rate) + '</td><td>' + cash(Math.round(l.total)) + '</td></tr>').join('') || '<tr><td colspan="5" class="meta">No labour rates set.</td></tr>') +
+    '</tbody></table></div>';
+  h += '<div class="tablewrap" style="margin-top:10px"><table><tbody>' +
+    '<tr><td>Materials with markup, ex GST</td><td>' + cash(Math.round(g.matSell)) + '</td></tr>' +
+    '<tr><td>Labour and items, ex GST</td><td>' + cash(Math.round(g.labEx)) + '</td></tr>' +
+    '<tr><td>Subtotal ex GST</td><td>' + cash(Math.round(g.subEx)) + '</td></tr>' +
+    '<tr><td>GST</td><td>' + cash(g.total - Math.round(g.subEx)) + '</td></tr>' +
+    '<tr><td><b>Quote total inc GST</b></td><td><b>' + cash(g.total) + '</b></td></tr>' +
+    '<tr><td class="meta">Margin over cost (materials markup plus labour)</td><td class="meta">' + cash(Math.round(g.subEx - g.matEx)) + '</td></tr></tbody></table></div>' +
+    '<p class="meta">Prices from Decking Perth\'s online store, ' + PRICE_DATE + '. Change them, your labour rates and the building rules under <button type="button" class="linkbtn" data-act="dzPrices">Price list and rules</button>.</p></section>';
+  return h;
+}
+function dzRefresh(){
+  const d = curDesign(); if (!d || view !== 'design') return;
+  const g = dzCalc(d);
+  const plan = $('#dzPlan'); if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape'});
+  const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : '';
+  const q = $('#dzQty'); if (q) q.innerHTML = dzQty(d, g);
+}
+function touch(d){ d.updated = today(); save(); }
+function renderPrices(){
+  const S = state.settings, R = rules(), RT = rates(), P = S.prices || {};
+  const cats = [['board','Decking boards'],['frame','Framing timber'],['fascia','Fascia'],['fix','Footings and fixings'],['other','Finishing']];
+  const inp = (key, v) => '<input type="number" step="0.01" min="0" data-price="' + key + '" value="' + (P[key] != null && P[key] !== '' ? P[key] : '') + '" placeholder="' + v + '" class="pricein">';
+  let h = '<div class="viewhead"><div><button type="button" class="linkbtn" data-act="dzBack">&lsaquo; Designs</button><h1 style="margin-top:4px">Price list and rules</h1>' +
+    '<p class="sub" style="margin:0">Supplier prices are Decking Perth\'s online store on ' + PRICE_DATE + ', inc GST. Type over any price to use your own. Leave a box blank to go back to the store price.</p></div></div>';
+  h += '<section class="panel narrowish"><h2>Your rates</h2><p class="sub">Ex GST. These are starting guesses, so put your real rates in.</p><div class="grid3">' +
+    Object.keys(DEFAULT_RATES).map(k => '<label>' + RATE_TEXT[k] + '<input type="number" step="any" min="0" data-rate="' + k + '" value="' + RT[k] + '"></label>').join('') + '</div></section>';
+  h += '<section class="panel narrowish"><h2>Building rules</h2><p class="warnline">Check these before you rely on a quote. The joist spans come from Hyne\'s MGP10 deck joist table (based on AS 1684, at 450mm centres, so your 400mm centres sit inside it). The bearer size and footing spacing are cautious starting points, not from a span table, so set them to what you build to.</p><div class="grid3">' +
+    Object.keys(DEFAULT_RULES).map(k => {
+      if (k === 'joistSize') return '<label>' + RULE_TEXT[k] + '<select data-rule="' + k + '">' + Object.keys(JOIST_SPANS).map(z => '<option' + (R[k] === z ? ' selected' : '') + '>' + z + '</option>').join('') + '</select></label>';
+      if (k === 'bearerSize') return '<label>' + RULE_TEXT[k] + '<select data-rule="' + k + '">' + ['90x45','140x45','190x45'].map(z => '<option' + (R[k] === z ? ' selected' : '') + '>' + z + '</option>').join('') + '</select></label>';
+      return '<label>' + RULE_TEXT[k] + '<input type="number" step="any" min="0" data-rule="' + k + '" value="' + R[k] + '"></label>';
+    }).join('') + '</div>' +
+    '<h3>Deck joist spans used (Hyne, MGP10, mm)</h3><div class="tablewrap"><table><thead><tr><th>Joist</th><th>Single span</th><th>Continuous span</th></tr></thead><tbody>' +
+    Object.keys(JOIST_SPANS).map(k => '<tr><td>' + k + '</td><td>' + mm(JOIST_SPANS[k][0]) + '</td><td>' + mm(JOIST_SPANS[k][1]) + '</td></tr>').join('') + '</tbody></table></div></section>';
+  cats.forEach(c => {
+    const ks = Object.keys(PRODUCTS).filter(k => PRODUCTS[k].cat === c[0]);
+    h += '<section class="panel narrowish"><h2>' + c[1] + '</h2><div class="tablewrap"><table><thead><tr><th>Product</th><th>Size</th><th>Store price</th><th>Your price</th></tr></thead><tbody>';
+    ks.forEach(k => {
+      const p = PRODUCTS[k], multi = p.lengths || p.sizes;
+      if (multi) Object.keys(multi).sort((a, b) => a - b).forEach(z => { h += '<tr><td>' + esc(p.name) + '</td><td>' + (p.lengths ? (+z).toFixed(1) + 'm' : z + 'mm') + '</td><td>' + cash(multi[z]) + '</td><td>' + inp(k + '@' + (p.lengths ? (+z).toFixed(1) : z), multi[z]) + '</td></tr>'; });
+      else h += '<tr><td>' + esc(p.name) + '</td><td>' + (p.unit === 'lm' ? 'per metre' : p.len ? p.len + 'm' : p.unit || '') + '</td><td>' + cash(p.price) + '</td><td>' + inp(k, p.price) + '</td></tr>';
+    });
+    h += '</tbody></table></div></section>';
+  });
+  return h;
+}
+
+/* printable sheets */
+function openSheet(title, body){
+  const w = window.open('', '_blank');
+  if (!w) { alert('Your browser blocked the new tab. Allow pop-ups for this page and try again.'); return; }
+  w.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(title) + '</title><style>' +
+    'body{font:13px/1.45 Arial,Helvetica,sans-serif;color:#1c2420;margin:0;background:#e9ebe7}.page{background:#fff;max-width:1060px;margin:16px auto;padding:26px 30px;box-shadow:0 2px 10px rgba(0,0,0,.12)}' +
+    'h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:18px 0 6px}.meta{color:#5f6b65}.head{display:flex;justify-content:space-between;gap:20px;border-bottom:2px solid #1e6b47;padding-bottom:10px;margin-bottom:14px}' +
+    'table{width:100%;border-collapse:collapse;margin:6px 0}td,th{border-bottom:1px solid #dfe3dd;padding:5px 6px;text-align:left;vertical-align:top}th{background:#f3f4f1;font-size:12px}' +
+    'svg{width:100%;height:auto;max-height:640px;display:block;margin:8px 0;border:1px solid #dfe3dd}.total{font-size:22px;font-weight:bold;color:#1e6b47}.bar{max-width:1060px;margin:12px auto 0;text-align:right}' +
+    '.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#1e6b47;color:#fff;cursor:pointer}.pre{white-space:pre-wrap}.sign{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px}.sign div{border-top:1px solid #888;padding-top:4px}' +
+    '@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0;page-break-after:always}.bar{display:none}@page{size:A4 landscape;margin:12mm}}' +
+    '</style></head><body><div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>' + body + '</body></html>');
+  w.document.close();
+}
+function sheetHead(title, d){
+  const B = state.settings.biz || {}, l = d.leadId ? find(d.leadId) : null;
+  return '<div class="head"><div><h1>' + esc(title) + '</h1><div class="meta">' + esc(d.name) + (l ? ' · ' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') : '') + ' · ' + longDay(today()) + '</div></div>' +
+    '<div style="text-align:right"><b>' + esc(B.legal || state.settings.business || 'Quote Board') + '</b>' + (B.abn ? '<div class="meta">ABN ' + esc(B.abn) + '</div>' : '') + (B.phone ? '<div class="meta">' + esc(B.phone) + '</div>' : '') + (B.email ? '<div class="meta">' + esc(B.email) + '</div>' : '') + '</div></div>';
+}
+function dzPrint(kind){
+  const d = curDesign(); if (!d) return;
+  const g = dzCalc(d), R = rules(), B = state.settings.biz || {}, l = d.leadId ? find(d.leadId) : null;
+  if (kind === 'site') {
+    const sched = '<table><tbody>' +
+      '<tr><th>Deck</th><td>' + m2(g.area) + ' m², ' + mm(g.perim) + 'mm perimeter, height to top of boards ' + mm(d.height) + 'mm</td></tr>' +
+      '<tr><th>Joists</th><td>' + g.jSize + ' H3 MGP10 at ' + mm(g.jGap) + 'mm centres max (' + R.joistSpacing + 'mm rule), rim joists all round' + (d.frame ? ', doubled where field boards stop at the picture frame' : '') + '</td></tr>' +
+      '<tr><th>Bearers</th><td>' + g.bearerCount + ' x ' + g.bSize + ' H3 MGP10, joists overhang the end bearers ' + R.bearerInset + 'mm. Spacing shown on the left of the plan.</td></tr>' +
+      '<tr><th>Footings</th><td>' + g.footCount + ' footings, ' + g.stirrup + ', ' + R.concreteBags + ' bags of concrete each, at ' + mm(R.postSpacing) + 'mm max along each bearer</td></tr>' +
+      '<tr><th>Fixings</th><td>Triple grip every joist to bearer, joist tape on all joists</td></tr></tbody></table>';
+    const boardsInfo = '<table><tbody><tr><th>Boards</th><td>' + esc(g.bp.name) + ', ' + g.gap + 'mm gaps, running ' + (d.dir === 'v' ? 'up and down the page' : 'across the page') + '</td></tr>' +
+      '<tr><th>Rows</th><td>' + g.rows.length + ' rows in the field' + (d.frame ? ', inside a one-board picture frame (mitred corners)' : '') + '</td></tr>' +
+      '<tr><th>Longest run</th><td>' + mm(Math.max.apply(null, g.runs.concat([0]))) + 'mm' + (g.bp.len && Math.max.apply(null, g.runs.concat([0])) > g.bp.len * 1000 ? ', longer than a ' + g.bp.len + 'm board, so join on a doubled joist' : '') + '</td></tr>' +
+      '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + ' on the sides not against the house</td></tr>' +
+      (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
+    openSheet('Site drawings: ' + d.name,
+      '<div class="page">' + sheetHead('Framing plan', d) + planSvg(d, g, {frame: true, dims: true, print: true}) + sched + '<p class="meta">Builder\'s layout drawing, not an engineering design. All sizes in mm. Check on site before cutting.</p></div>' +
+      '<div class="page">' + sheetHead('Board layout', d) + planSvg(d, g, {boards: true, dims: true, print: true}) + boardsInfo + '</div>');
+  }
+  if (kind === 'order') {
+    const grp = {}; g.lines.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
+    openSheet('Materials: ' + d.name, '<div class="page">' + sheetHead('Materials list', d) +
+      Object.keys(grp).map(k => '<h2>' + esc(k) + '</h2><table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Each</th><th>Cost</th></tr></thead><tbody>' +
+        grp[k].map(x => '<tr><td>' + esc(x.name) + '</td><td>' + x.qty + '</td><td>' + x.unit + '</td><td>' + cash(x.each) + '</td><td>' + cash(Math.round(x.cost * 100) / 100) + '</td></tr>').join('') + '</tbody></table>').join('') +
+      '<p><b>Total ' + cash(Math.round(g.matInc)) + ' inc GST</b> <span class="meta">at Decking Perth online prices, ' + PRICE_DATE + '</span></p></div>');
+  }
+  if (kind === 'client') {
+    const text = d.overview || overviewText(d, g), dep = Math.round(g.total / 2);
+    openSheet('Quote: ' + d.name, '<div class="page">' + sheetHead('Quote', d) +
+      (l ? '<p><b>Prepared for</b> ' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') + (l.email ? ' · ' + esc(l.email) : '') + '</p>' : '') +
+      '<h2>Project overview</h2><p class="pre">' + esc(text) + '</p>' +
+      planSvg(d, g, {boards: true, dims: true, print: true}) +
+      '<table><tbody><tr><td>Total price inc GST</td><td class="total">' + cash(g.total) + '</td></tr><tr><td>Deposit to secure your start date (50%)</td><td>' + cash(dep) + '</td></tr><tr><td>Balance on completion</td><td>' + cash(g.total - dep) + '</td></tr></tbody></table>' +
+      (B.terms ? '<h2>Terms</h2><div class="pre">' + esc(B.terms) + '</div>' : '') +
+      (B.bank ? '<h2>Payment details</h2><div class="pre">' + esc(B.bank) + '</div>' : '') +
+      '<div class="sign"><div>Name</div><div>Signature and date</div></div></div>');
+  }
+}
+function bizPanel(){
+  const B = state.settings.biz || {};
+  const fld = (k, label, ph) => '<label>' + label + '<input data-biz="' + k + '" value="' + esc(B[k] || '') + '" placeholder="' + esc(ph || '') + '"></label>';
+  const area = (k, label) => '<label>' + label + '<textarea data-biz="' + k + '" rows="6">' + esc(B[k] || '') + '</textarea></label>';
+  return '<section class="panel"><h2>Business details for quotes and drawings</h2><p class="sub">Printed on the client quote and site drawings. Kept in your private board, not on the public website.</p><div class="grid2">' +
+    fld('legal', 'Business name on quotes', 'e.g. Coastal Decking Pty Ltd') + fld('abn', 'ABN') + fld('phone', 'Phone') + fld('email', 'Email') + '</div>' +
+    area('terms', 'Terms printed on the client quote') + area('bank', 'Payment details') + '</section>';
+}
+function dzNew(leadId){
+  const d = blankDesign(); d.leadId = leadId || '';
+  const l = leadId ? find(leadId) : null;
+  if (l) d.name = l.name + ' deck';
+  state.designs.push(d); designId = d.id; dzSel = -1; dzLayer = 'shape';
+  if (l) logIt(l, 'Deck design started', false);
+  save(); view = 'design'; render(); window.scrollTo(0, 0);
+}
+function dzSet(d, key, val){
+  if (key.indexOf('tpl.') === 0) {
+    const k = key.slice(4); d.tpl[k] = k === 'kind' ? val : +val;
+    if (d.tpl.kind !== 'custom') { d.pts = tplPoints(d.tpl); d.house = [0]; dzSel = -1; }
+    touch(d); renderMain(); return;
+  }
+  if (['height','balustrade','demo','skips'].indexOf(key) >= 0) val = +val || 0;
+  d[key] = val;
+  touch(d);
+  if (key === 'name') return;
+  if (key === 'leadId') { renderMain(); return; }
+  dzRefresh();
 }
 
 /* ---------- modals ---------- */
@@ -1125,7 +1720,10 @@ function detailModal(l){
   const b = [];
   if (l.stage === 'new') { b.push(['quote','Quote sent']); b.push(['visit', l.siteVisit ? 'Move site visit' : 'Book site visit']); b.push(['lost','Not going ahead']); }
   if (l.stage === 'quoted') { b.push(['followed','Followed up today']); b.push(['snooze','Push back']); b.push(['won','Won']); b.push(['lost','Lost']); }
+  if (l.stage !== 'lost') b.push(['design','Design a deck']);
   if (l.stage === 'won' && !l.job.done) b.push(['cal','Put on the calendar']);
+  const dzs = state.designs.filter(x => x.leadId === l.id);
+  const dzBits = !dzs.length ? '' : '<h3>Deck designs</h3><ul class="history">' + dzs.map(x => '<li><span>' + nice(x.updated) + '</span><button type="button" class="linkbtn" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</button> ' + cash(dzCalc(x).total) + '</li>').join('') + '</ul>';
   if (l.stage === 'won' || l.stage === 'lost') b.push(['reopen','Reopen as quoted']);
   const evs = state.events.filter(e => e.leadId === l.id).sort((x, y) => x.date.localeCompare(y.date));
   const calBits = !evs.length ? '' : '<h3>On the calendar</h3><ul class="history">' +
@@ -1144,7 +1742,7 @@ function detailModal(l){
       '<label>Site visit<input type="date" name="siteVisit" value="' + esc(l.siteVisit) + '"></label>' +
     '</div>' +
     '<label>What they want<textarea name="details">' + esc(l.details) + '</textarea></label>' +
-    quoteBits + wonBits + calBits + lostBits +
+    quoteBits + wonBits + calBits + dzBits + lostBits +
     '<label>Notes<textarea name="notes">' + esc(l.notes) + '</textarea></label>' +
     '<h3>History</h3><ul class="history">' + (l.log.map(e => '<li><span>' + nice(e.date) + '</span>' + esc(e.text) + '</li>').join('') || '<li>Nothing yet</li>') + '</ul>' +
     '<div class="foot"><button type="button" class="btn danger" data-act="delete" data-id="' + l.id + '">Delete</button><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div>' +
@@ -1180,6 +1778,7 @@ function detailAction(a, l){
   if (a === 'won') return wonModal(l);
   if (a === 'snooze') return snoozeModal(l);
   if (a === 'followed') return followed(l);
+  if (a === 'design') return dzNew(l.id);
   if (a === 'cal') return calModal({leadId: l.id, date: l.job.startDate && l.job.startDate >= today() ? l.job.startDate : today()});
   render();
 }
@@ -1277,7 +1876,7 @@ function downloadReminder(){
 }
 function wipe(){
   if (!confirm('Delete every lead on this board' + (signedIn() ? ', on every device' : '') + '? Download a backup first if you might need them.')) return;
-  snap(); state.leads = []; state.events = []; commit('Everything deleted.');
+  snap(); state.leads = []; state.events = []; state.designs = []; commit('Everything deleted.');
 }
 
 /* ---------- sample data ---------- */
@@ -1403,11 +2002,14 @@ function mergeList(base, local, remote, fn){
 function mergeBoards(base, local, remote){
   if (!base) { // first sign-in on this device: the cloud wins, real leads and entries only found here are added
     const R = byId(remote.leads), RE = byId(remote.events);
+    const RD = byId(remote.designs);
     return {leads: remote.leads.concat(local.leads.filter(l => !R[l.id] && !l.sample)),
-      events: remote.events.concat(local.events.filter(e => !RE[e.id])), settings: remote.settings};
+      events: remote.events.concat(local.events.filter(e => !RE[e.id])),
+      designs: remote.designs.concat(local.designs.filter(x => !RD[x.id])), settings: remote.settings};
   }
   return {leads: mergeList(base.leads, local.leads, remote.leads, mergeLead),
     events: mergeList(base.events || [], local.events, remote.events, mergeFields),
+    designs: mergeList(base.designs || [], local.designs, remote.designs, mergeFields),
     settings: mergeFields(base.settings, local.settings, remote.settings)};
 }
 
@@ -1457,7 +2059,7 @@ function scheduleSync(ms){
 // never swap the data out from under an open form
 function editing(){
   const a = document.activeElement;
-  return modalOpen() || !!(a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type));
+  return modalOpen() || dzDrag || !!(a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type));
 }
 async function sync(){
   if (!signedIn()) return;
@@ -1591,9 +2193,36 @@ document.addEventListener('click', e => {
     case 'snooze': snoozeModal(l); break;
     case 'delete':
       if (confirm('Delete ' + l.name + ' for good?' + (state.events.some(x => x.leadId === l.id) ? ' Their days on the calendar go too.' : ''))) {
-        snap(); state.leads = state.leads.filter(x => x !== l); state.events = state.events.filter(x => x.leadId !== l.id); closeModal(); commit('Deleted ' + l.name + '.');
+        snap(); state.leads = state.leads.filter(x => x !== l); state.events = state.events.filter(x => x.leadId !== l.id); state.designs.forEach(x => { if (x.leadId === l.id) x.leadId = ''; }); closeModal(); commit('Deleted ' + l.name + '.');
       }
       break;
+    case 'dzNew': dzNew(''); break;
+    case 'dzOpen': designId = b.dataset.dz; dzSel = -1; view = 'design'; closeModal(); render(); window.scrollTo(0, 0); break;
+    case 'dzBack': view = 'designs'; render(); window.scrollTo(0, 0); break;
+    case 'dzPrices': view = 'prices'; render(); window.scrollTo(0, 0); break;
+    case 'dzLayer': dzLayer = b.dataset.layer; renderMain(); break;
+    case 'dzPrint': dzPrint(b.dataset.kind); break;
+    case 'dzMid': case 'dzAddStep': case 'dzDelStep': case 'dzAddExtra': case 'dzDelExtra': case 'dzDelCorner': case 'dzDup': case 'dzDel': case 'dzUse': {
+      const d = curDesign(); if (!d) break;
+      if (a === 'dzMid') { const i = +b.dataset.ei, p = d.pts[i], q = d.pts[(i + 1) % d.pts.length]; d.pts.splice(i + 1, 0, [Math.round((p[0] + q[0]) / 100) * 50, Math.round((p[1] + q[1]) / 100) * 50]);
+        d.house = d.house.map(h => h > i ? h + 1 : h); if (d.house.indexOf(i) >= 0) d.house.push(i + 1); d.tpl.kind = 'custom'; dzSel = i + 1; }
+      if (a === 'dzDelCorner' && dzSel >= 0 && d.pts.length > 3) { const j = dzSel; d.pts.splice(j, 1); d.house = d.house.filter(h => h !== j).map(h => h > j ? h - 1 : h); d.tpl.kind = 'custom'; dzSel = -1; }
+      if (a === 'dzAddStep') d.steps.push({w: 1800, n: 1});
+      if (a === 'dzDelStep') d.steps.splice(+b.dataset.i, 1);
+      if (a === 'dzAddExtra') d.extras.push({desc: '', qty: 1, price: 0});
+      if (a === 'dzDelExtra') d.extras.splice(+b.dataset.i, 1);
+      if (a === 'dzDup') { const c = clone(d); c.id = uid(); c.name = d.name + ' (copy)'; c.created = c.updated = today(); state.designs.push(c); designId = c.id; touch(c); render(); toast('Copied. You\'re now on the copy.'); break; }
+      if (a === 'dzDel') { if (!confirm('Delete the design "' + d.name + '"?')) break; snap(); state.designs = state.designs.filter(x => x !== d); view = 'designs'; commit('Design deleted.'); break; }
+      if (a === 'dzUse') {
+        const l = find(d.leadId); if (!l) break;
+        const g = dzCalc(d); snap(); l.quoteAmount = g.total; logIt(l, 'Priced from deck design "' + d.name + '": ' + money(g.total), false);
+        save();
+        if (l.stage === 'new') { quoteModal(l); toast(cash(g.total) + ' is ready on ' + first(l) + '\'s quote. Save to mark it sent.'); }
+        else { render(); toast(first(l) + '\'s quote is now ' + cash(g.total) + '.', true); }
+        break;
+      }
+      touch(d); renderMain(); break;
+    }
     case 'calPrev': calShift(-1); break;
     case 'calNext': calShift(1); break;
     case 'calToday': calDate = today(); renderMain(); break;
@@ -1622,6 +2251,23 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const el = e.target;
   if (el.closest('#sheet')) return; // modal forms handle their own fields
+  if (el.dataset.dz) { const d = curDesign(); if (d) dzSet(d, el.dataset.dz, el.type === 'checkbox' ? el.checked : el.value); return; }
+  if (el.dataset.dzhouse != null || el.dataset.dzstep || el.dataset.dzextra) {
+    const d = curDesign(); if (!d) return;
+    if (el.dataset.dzhouse != null) { const i = +el.dataset.dzhouse; d.house = d.house.filter(h => h !== i); if (el.checked) d.house.push(i); el.closest('label').classList.toggle('on', el.checked); }
+    if (el.dataset.dzstep) { const p = el.dataset.dzstep.split(':'); d.steps[+p[0]][p[1]] = +el.value || 0; }
+    if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : +el.value || 0; }
+    touch(d); dzRefresh(); return;
+  }
+  if (el.dataset.price || el.dataset.rate || el.dataset.rule || el.dataset.biz) {
+    const S = state.settings, k = el.dataset.price || el.dataset.rate || el.dataset.rule || el.dataset.biz;
+    const box = el.dataset.price ? 'prices' : el.dataset.rate ? 'rates' : el.dataset.rule ? 'rules' : 'biz';
+    S[box] = Object.assign({}, S[box] || {});
+    const v = el.value.trim();
+    if (box === 'biz' || el.tagName === 'SELECT') S[box][k] = v;
+    else if (v === '') delete S[box][k]; else S[box][k] = +v;
+    save(); toast('Saved.'); return;
+  }
   if (el.dataset.job) { const l = find(el.dataset.id); if (l) jobToggle(l, el.dataset.job, el.checked); return; }
   if (el.dataset.jobdate) {
     const l = find(el.dataset.id); if (!l) return;
@@ -1647,6 +2293,32 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   if (e.target.id === 'search') { search = e.target.value; $('#allTable').innerHTML = allTable(); }
+});
+// dragging the corners of a deck design
+function svgPoint(svg, e){ const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); }
+document.addEventListener('pointerdown', e => {
+  const v = e.target.closest && e.target.closest('[data-vi]');
+  if (!v || view !== 'design') return;
+  e.preventDefault();
+  dzDrag = {i: +v.dataset.vi, moved: false}; dzSel = dzDrag.i;
+});
+document.addEventListener('pointermove', e => {
+  if (!dzDrag) return;
+  const d = curDesign(), svg = $('#dzSvg'); if (!d || !svg) return;
+  e.preventDefault();
+  const p = svgPoint(svg, e), snap50 = n => Math.round(n / 50) * 50;
+  const nx = snap50(p.x), ny = snap50(p.y), cur = d.pts[dzDrag.i];
+  if (cur[0] === nx && cur[1] === ny) return;
+  d.pts[dzDrag.i] = [nx, ny]; dzDrag.moved = true; d.tpl.kind = 'custom';
+  if (!dzDrag.raf) dzDrag.raf = requestAnimationFrame(() => { if (dzDrag) dzDrag.raf = 0; dzRefresh(); });
+}, {passive: false});
+document.addEventListener('pointerup', () => {
+  if (!dzDrag) return;
+  const d = curDesign(), moved = dzDrag.moved; dzDrag = null;
+  if (d && moved) { // keep the shape starting at 0,0 so the drawing stays tidy
+    const B = bbox(d.pts); d.pts = d.pts.map(p => [p[0] - B.x0, p[1] - B.y0]); touch(d);
+  }
+  renderMain();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpen()) closeModal(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!modalOpen()) render(); scheduleSync(0); } });
