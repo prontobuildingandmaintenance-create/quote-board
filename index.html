@@ -1739,6 +1739,8 @@ function detailModal(l){
   const dzs = state.designs.filter(x => x.leadId === l.id);
   const dzBits = !dzs.length ? '' : '<h3>Deck designs</h3><ul class="history">' + dzs.map(x => '<li><span>' + nice(x.updated) + '</span><button type="button" class="linkbtn" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</button> ' + cash(dzCalc(x).total) + '</li>').join('') + '</ul>';
   if (l.stage === 'won' || l.stage === 'lost') b.push(['reopen','Reopen as quoted']);
+  const ph = Array.isArray(l.photos) ? l.photos : [];
+  const photoBits = !ph.length ? '' : '<h3>Photos from the website</h3><div class="webphotos"><button type="button" class="btn small" data-act="webPhotos" data-id="' + l.id + '">Show ' + ph.length + ' photo' + pl(ph.length) + '</button></div>';
   const evs = state.events.filter(e => e.leadId === l.id).sort((x, y) => x.date.localeCompare(y.date));
   const calBits = !evs.length ? '' : '<h3>On the calendar</h3><ul class="history">' +
     evs.map(e => '<li><span>' + esc(rangeText(e)) + '</span>' + esc([e.time ? hm(e.time) : '', e.title].filter(Boolean).join(', ') || 'Booked in') + '</li>').join('') + '</ul>';
@@ -1756,7 +1758,7 @@ function detailModal(l){
       '<label>Site visit<input type="date" name="siteVisit" value="' + esc(l.siteVisit) + '"></label>' +
     '</div>' +
     '<label>What they want<textarea name="details">' + esc(l.details) + '</textarea></label>' +
-    quoteBits + wonBits + calBits + dzBits + lostBits +
+    photoBits + quoteBits + wonBits + calBits + dzBits + lostBits +
     '<label>Notes<textarea name="notes">' + esc(l.notes) + '</textarea></label>' +
     '<h3>History</h3><ul class="history">' + (l.log.map(e => '<li><span>' + nice(e.date) + '</span>' + esc(e.text) + '</li>').join('') || '<li>Nothing yet</li>') + '</ul>' +
     '<div class="foot"><button type="button" class="btn danger" data-act="delete" data-id="' + l.id + '">Delete</button><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div>' +
@@ -2085,6 +2087,8 @@ async function sync(){
   try {
     const token = await getToken();
     if (stale()) return;
+    try { await pullWebLeads(token); } catch (e) { console.warn('website leads', e); }
+    if (stale()) return;
     const rows = await sbFetch('/rest/v1/boards?select=data,version', null, token);
     if (stale()) return;
     const s = getSync(), remote = rows[0];
@@ -2118,6 +2122,9 @@ async function sync(){
       }
     }
     if (isDirty() && !retry) retry = 1200;
+    if (!retry && webPending.length && !isDirty()) { // the board with these leads is safely in the cloud
+      try { await markWebImported(token); } catch (e) { console.warn('website leads', e); }
+    }
     setSyncText(retry ? 'Saving...' : 'Synced');
   } catch (e) {
     if (stale()) return;
@@ -2131,6 +2138,61 @@ async function sync(){
     syncing = false;
     if (!stale() && signedIn() && (syncAgain || retry)) scheduleSync(syncAgain ? 300 : retry);
   }
+}
+/* ---------- leads from the website ----------
+   The public website adds consultation requests to public.web_leads (visitors can only add, never read).
+   Each sync brings new ones onto the board as New enquiry cards, then marks them imported once the board has saved.
+   The card id comes from the website lead's id, so two devices importing at once can't make a duplicate. */
+let webPending = [];
+function webLead(r){
+  const p = r.payload || {}, e = p.estimate || {}, l = blank();
+  l.id = 'web-' + r.id; l.webId = r.id;
+  l.name = String(p.name || 'Website enquiry'); l.phone = String(p.phone || ''); l.email = String(p.email || ''); l.suburb = String(p.suburb || '');
+  l.source = 'Website';
+  l.enquiryDate = r.created_at ? iso(new Date(r.created_at)) : today();
+  const list = v => Array.isArray(v) && v.length ? v.join(', ') : '';
+  l.details = [
+    e.low ? 'Website estimate ' + money(e.low) + ' to ' + money(e.high) + (e.summary ? ': ' + e.summary : '') + '.' : '',
+    p.project ? 'Project: ' + p.project + '.' : '',
+    p.timing ? 'Wants it built: ' + p.timing + '.' : '',
+    list(p.matters) ? 'Matters most: ' + list(p.matters) + '.' : '',
+    list(p.visit) ? 'Best time for a visit: ' + list(p.visit) + '.' : '',
+    p.samples ? 'Bring board samples.' : '',
+    p.heard ? 'Heard about us: ' + p.heard + '.' : ''
+  ].filter(Boolean).join('\n');
+  l.notes = String(p.notes || '');
+  l.photos = Array.isArray(r.photos) ? r.photos : [];
+  logIt(l, 'Enquiry in (Website)', false, l.enquiryDate);
+  return l;
+}
+async function pullWebLeads(token){
+  if (editing()) return;
+  const rows = await sbFetch('/rest/v1/web_leads?select=id,created_at,payload,photos&imported_at=is.null&order=created_at', null, token);
+  if (!rows || !rows.length) return;
+  let added = 0;
+  rows.forEach(r => {
+    if (webPending.indexOf(r.id) < 0) webPending.push(r.id);
+    if (find('web-' + r.id)) return;
+    state.leads.push(webLead(r)); added++;
+  });
+  if (added) {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
+    render(); toast(added + ' new enquir' + (added === 1 ? 'y' : 'ies') + ' from the website.');
+  }
+}
+async function markWebImported(token){
+  const ids = webPending.slice();
+  await sbFetch('/rest/v1/web_leads?id=in.(' + ids.join(',') + ')', {method: 'PATCH', body: {imported_at: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}, token);
+  webPending = webPending.filter(x => ids.indexOf(x) < 0);
+}
+async function showWebPhotos(l, box){
+  if (!box || !signedIn()) { toast('Sign in to see website photos.'); return; }
+  box.innerHTML = '<p class="sub">Loading photos...</p>';
+  try {
+    const token = await getToken();
+    const res = await sbFetch('/storage/v1/object/sign/lead-photos', {method: 'POST', body: {expiresIn: 3600, paths: l.photos}}, token);
+    box.innerHTML = res.filter(x => x.signedURL).map(x => { const u = SB_URL + '/storage/v1' + x.signedURL; return '<a href="' + esc(u) + '" target="_blank" rel="noopener"><img src="' + esc(u) + '" alt="Photo from ' + esc(l.name) + '" style="width:31%;margin:0 2% 8px 0;border-radius:8px;aspect-ratio:1;object-fit:cover"></a>'; }).join('') || '<p class="sub">No photos found.</p>';
+  } catch (e) { box.innerHTML = '<p class="warnline">Could not load the photos. Check your internet and try again.</p>'; }
 }
 function loginModal(){
   openModal(head('Sign in') +
@@ -2248,6 +2310,7 @@ document.addEventListener('click', e => {
     case 'account': if (signedIn()) { view = 'settings'; render(); window.scrollTo(0, 0); } else loginModal(); break;
     case 'login': loginModal(); break;
     case 'syncNow': sync(); break;
+    case 'webPhotos': showWebPhotos(l, b.closest('.webphotos')); break;
     case 'signOut': signOut(); break;
     case 'print': window.print(); break;
     case 'backup': backup(); break;
