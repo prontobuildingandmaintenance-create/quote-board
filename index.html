@@ -1398,6 +1398,83 @@ function planSvg(d, g, o){
   return s + '</svg>';
 }
 
+/* footing set-out: every footing measured from one datum corner, along the house wall and straight out from it
+   (or from the top-left corner when nothing is against the house), so it can be pegged with one tape and a square. */
+function setoutData(d, g){
+  const hi = d.house.length ? d.house.slice().sort((a, b) => a - b)[0] : -1, P = d.pts, n = P.length;
+  let a, u, nv, ref;
+  if (hi >= 0) {
+    const p = P[hi], q = P[(hi + 1) % n], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    u = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]; nv = [-u[1], u[0]];
+    const mid = [(p[0] + q[0]) / 2 + nv[0] * 50, (p[1] + q[1]) / 2 + nv[1] * 50];
+    if (!inside(P, mid[0], mid[1])) nv = [u[1], -u[0]];
+    a = p; ref = 'house';
+  } else { const B = bbox(P); a = [B.x0, B.y0]; u = [1, 0]; nv = [0, 1]; ref = 'corner'; }
+  const r5 = v => Math.round(v / 5) * 5 + 0, loc = pt => [r5((pt[0] - a[0]) * u[0] + (pt[1] - a[1]) * u[1]), r5((pt[0] - a[0]) * nv[0] + (pt[1] - a[1]) * nv[1])];
+  const world = (al, out) => [a[0] + u[0] * al + nv[0] * out, a[1] + u[1] * al + nv[1] * out];
+  const F = g.draw.foot.map(f => ({w: f, l: loc(f)})).sort((x, y) => x.l[1] - y.l[1] || x.l[0] - y.l[0]);
+  F.forEach((f, i) => { f.no = i + 1; });
+  const rowsOut = [...new Set(F.map(f => Math.round(f.l[1] / 5) * 5))].sort((x, y) => x - y);
+  F.forEach(f => { f.row = rowsOut.indexOf(Math.round(f.l[1] / 5) * 5) + 1; });
+  const M = []; // mungo positions along any wall plate
+  g.draw.bearers.filter(b => b.wall).forEach(b => b.lines.forEach(l => { const k = b.fix || 2; for (let i = 0; i < k; i++) { const t = i / Math.max(1, k - 1); M.push([l[0] + (l[2] - l[0]) * t, l[1] + (l[3] - l[1]) * t]); } }));
+  let diag = null;
+  if (F.length >= 4) { // outermost footings make a rectangle to check square
+    const al = F.map(f => f.l[0]), ou = F.map(f => f.l[1]), w = Math.max(...al) - Math.min(...al), h = Math.max(...ou) - Math.min(...ou);
+    if (w > 0 && h > 0) diag = {w: w, h: h, d: Math.round(Math.hypot(w, h))};
+  }
+  return {a: a, u: u, nv: nv, ref: ref, loc: loc, world: world, F: F, M: M, rowsOut: rowsOut, diag: diag};
+}
+function setoutSvg(d, g, o){
+  o = o || {};
+  const S = setoutData(d, g), B = bbox(d.pts), size = Math.max(B.w, B.h, 2000), pad = size * 0.2 + 500;
+  const fs = size / (o.print ? 42 : 32), sw = size / 900, col = '#b4442c';
+  const vb = [B.x0 - pad, B.y0 - pad, B.w + pad * 2, B.h + pad * 2];
+  const t = (x, y, s, extra) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="middle"' + (extra || '') + '>' + esc(s) + '</text>';
+  const ln = (p, q, st) => '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" ' + st + '/>';
+  const ang = v => { let A = Math.atan2(v[1], v[0]) * 180 / Math.PI; if (A > 90) A -= 180; if (A <= -90) A += 180; return A.toFixed(1); };
+  let s = '<svg class="plansvg" viewBox="' + vb.join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
+  s += '<polygon points="' + d.pts.map(p => p.join(',')).join(' ') + '" fill="#f4f6f2" stroke="#9aa39d" stroke-width="' + sw * 1.5 + '" stroke-dasharray="' + sw * 8 + ' ' + sw * 5 + '"/>';
+  d.pts.forEach((p, i) => { if (d.house.indexOf(i) >= 0) { const q = d.pts[(i + 1) % d.pts.length]; s += ln(p, q, 'stroke="#555" stroke-width="' + sw * 9 + '"'); } });
+  // string lines through each row of footings
+  S.rowsOut.forEach((out, i) => {
+    const row = S.F.filter(f => f.row === i + 1), al = row.map(f => f.l[0]);
+    s += ln(S.world(Math.min(...al) - 300, out), S.world(Math.max(...al) + 300, out), 'stroke="' + col + '" stroke-width="' + sw + '" stroke-dasharray="' + sw * 10 + ' ' + sw * 4 + '"');
+  });
+  // running dimensions along the datum line (unique along-the-wall positions) and out from it (rows)
+  const alongs = [...new Set(S.F.map(f => Math.round(f.l[0] / 5) * 5))].sort((x, y) => x - y);
+  const chainOut = -(fs * 2.2), chainAl = Math.min(0, ...alongs) - fs * 2.6;
+  s += ln(S.world(Math.min(0, ...alongs), chainOut), S.world(Math.max(...alongs, 0), chainOut), 'stroke="#1c2420" stroke-width="' + sw + '"');
+  alongs.forEach(v => { const p = S.world(v, chainOut); s += ln(S.world(v, chainOut - fs * 0.35), S.world(v, chainOut + fs * 0.35), 'stroke="#1c2420" stroke-width="' + sw * 1.4 + '"');
+    const tp = S.world(v, chainOut - fs * 0.95); s += t(tp[0], tp[1], mm(v), ' font-size="' + fs * 0.7 + '" fill="#1c2420" transform="rotate(' + (+ang(S.u) - 90) + ' ' + tp[0] + ' ' + tp[1] + ')" text-anchor="start"'); });
+  s += ln(S.world(chainAl, 0), S.world(chainAl, Math.max(...S.rowsOut, 0)), 'stroke="#1c2420" stroke-width="' + sw + '"');
+  S.rowsOut.forEach(v => { s += ln(S.world(chainAl - fs * 0.35, v), S.world(chainAl + fs * 0.35, v), 'stroke="#1c2420" stroke-width="' + sw * 1.4 + '"');
+    const tp = S.world(chainAl - fs * 0.6, v); s += t(tp[0], tp[1], mm(v), ' font-size="' + fs * 0.7 + '" fill="#1c2420" text-anchor="end" transform="rotate(' + ang(S.u) + ' ' + tp[0] + ' ' + tp[1] + ')"'); });
+  // datum
+  s += '<circle cx="' + S.a[0] + '" cy="' + S.a[1] + '" r="' + fs * 0.55 + '" fill="#fff" stroke="' + col + '" stroke-width="' + sw * 2.5 + '"/><circle cx="' + S.a[0] + '" cy="' + S.a[1] + '" r="' + fs * 0.15 + '" fill="' + col + '"/>';
+  const dl = S.world(-fs * 1.2, -fs * 1.2); s += t(dl[0], dl[1], 'DATUM', ' fill="' + col + '" font-weight="bold" font-size="' + fs * 0.8 + '" text-anchor="end"');
+  // mungoes and footings
+  S.M.forEach(m => { s += '<circle cx="' + m[0] + '" cy="' + m[1] + '" r="' + fs * 0.18 + '" fill="#4b5563"/>'; });
+  const fz = Math.max(200, fs * 0.9);
+  S.F.forEach(f => {
+    s += '<rect x="' + (f.w[0] - fz / 2) + '" y="' + (f.w[1] - fz / 2) + '" width="' + fz + '" height="' + fz + '" fill="#fff" stroke="#1c2420" stroke-width="' + sw * 2 + '"/>';
+    s += t(f.w[0], f.w[1], f.no, ' font-size="' + fs * 0.55 + '" font-weight="bold" fill="#1c2420"');
+  });
+  if (S.diag) { const c1 = S.F.reduce((m, f) => f.l[0] + f.l[1] < m.l[0] + m.l[1] ? f : m), c2 = S.F.reduce((m, f) => f.l[0] + f.l[1] > m.l[0] + m.l[1] ? f : m);
+    s += ln(c1.w, c2.w, 'stroke="#2a64a8" stroke-width="' + sw + '" stroke-dasharray="' + sw * 3 + ' ' + sw * 3 + '"'); }
+  const noteY = B.y1 + pad * 0.7;
+  s += t(B.x0 + B.w / 2, noteY, (S.ref === 'house' ? 'Datum: start of the house wall. Along = along the wall, Out = square off the wall.' : 'Datum: top left corner. Along = across the page, Out = down the page.'), ' fill="#5f6b65" font-size="' + fs * 0.75 + '"');
+  return s + '</svg>';
+}
+function setoutTable(d, g){
+  const S = setoutData(d, g); if (!S.F.length) return '<p class="meta">No footings in this design.</p>';
+  let h = '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Footing</th><th>Along (mm)</th><th>Out (mm)</th><th>Row</th></tr></thead><tbody>' +
+    S.F.map(f => '<tr><td><b>' + f.no + '</b></td><td>' + mm(f.l[0]) + '</td><td>' + mm(f.l[1]) + '</td><td>' + f.row + '</td></tr>').join('') + '</tbody></table></div>';
+  h += '<p class="meta" style="margin-top:6px">Measured from the datum to the centre of each footing. ' + (S.ref === 'house' ? 'Along runs along the house wall, Out runs square off it.' : 'Along runs across the page, Out runs down it.') +
+    (S.diag ? ' Check square: the outside footings make a ' + mm(S.diag.w) + ' x ' + mm(S.diag.h) + ' rectangle, so both diagonals should read <b>' + mm(S.diag.d) + 'mm</b>.' : '') +
+    (S.M.length ? ' Wall plate: ' + S.M.length + ' mungoes, shown as grey dots on the house wall.' : '') + ' Footing size and depth to suit your soil and the engineer, if one is involved.</p>';
+  return h;
+}
 /* shape templates, sizes in metres */
 function tplPoints(tp){
   const L = Math.max(0.3, +tp.L || 0) * 1000, W = Math.max(0.3, +tp.W || 0) * 1000;
@@ -1722,7 +1799,7 @@ function renderDesign(){
     '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrint" data-kind="site">' + (resto ? 'Job sheet' : 'Site drawings') + '</button><button type="button" class="btn" data-act="dzPrint" data-kind="order">Materials list</button>' +
     '<button type="button" class="btn" data-act="dzPrint" data-kind="client">Client quote</button>' + (d.leadId ? '<button type="button" class="btn primary" data-act="dzUse">Use this price on the lead</button>' : '') + '</div></div>';
   h += '<div class="dz"><div class="dzplan"><div class="segbtn" style="margin-bottom:8px">' +
-    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['3d','3D']].filter(m => !(resto && m[0] === 'frame')).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['3d','3D']].filter(m => !(resto && (m[0] === 'frame' || m[0] === 'setout'))).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
     '<div id="dzPlan"></div><p class="meta" id="dzHint"></p></div>';
   h += '<div class="dzside">' +
     '<section class="panel"><h2>Job type</h2><div class="seg">' + [['build','New deck build'],['resto','Deck restoration (sand and oil)']].map(k => '<label><input type="radio" name="dzkind" data-dz="kind" value="' + k[0] + '"' + (d.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div></section>' +
@@ -1881,8 +1958,9 @@ function dzRefresh(){
       '<div class="d3bar"><div class="segbtn">' + [['finished','Finished deck'],['frame','Frame only']].map(m => '<button type="button" data-act="dz3mode" data-m="' + m[0] + '"' + (dz3mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
       '<button type="button" class="btn small" data-act="dz3reset">Reset view</button><button type="button" class="btn small" data-act="dz3save">Save picture</button></div>';
     dz3Bind(); dz3Draw();
-  } else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape'});
-  const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
+  } else if (plan && dzLayer === 'setout') plan.innerHTML = setoutSvg(d, g) + setoutTable(d, g);
+  else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape'});
+  const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === 'setout' ? 'Numbered squares are footings. Measure from the red datum: Along the house wall, then Out square off it.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
   const q = $('#dzQty'); if (q) q.innerHTML = dzQty(d, g);
   const ae = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
   const bk = $('#dzBrk'); if (bk && ae.dzbreak == null) bk.innerHTML = breakPanel(d, g);
@@ -1976,6 +2054,7 @@ function dzPrint(kind){
       (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
     openSheet('Site drawings: ' + d.name,
       '<div class="page">' + sheetHead('Framing plan', d) + planSvg(d, g, {frame: true, dims: true, print: true}) + sched + '<p class="meta">Builder\'s layout drawing, not an engineering design. All sizes in mm. Check on site before cutting.</p></div>' +
+      (g.footCount ? '<div class="page">' + sheetHead('Footing set-out plan', d) + setoutSvg(d, g, {print: true}) + setoutTable(d, g) + '</div>' : '') +
       '<div class="page">' + sheetHead('Board layout', d) + planSvg(d, g, {boards: true, dims: true, print: true}) + boardsInfo + '</div>' +
       '<div class="page">' + sheetHead('3D views', d) + '<div class="two3"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
       '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div></div>');
