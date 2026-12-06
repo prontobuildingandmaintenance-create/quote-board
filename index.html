@@ -131,6 +131,7 @@ th{background:#f7f8f6;font-size:12px;color:var(--muted);font-weight:600}
 tr[data-act]{cursor:pointer}
 tbody tr:hover{background:#fafbf9}
 td.c,th.c{text-align:center}
+.lvlbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .drawsvg{cursor:crosshair;border:1px solid var(--line,#dde3de);border-radius:8px}
 .drawtype{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}.drawtype input{flex:1 1 180px}.drawdirs{display:flex;gap:4px;flex-wrap:wrap}
 .drawsides{width:100%;border-collapse:collapse;margin-top:6px}.drawsides td{padding:3px 4px;vertical-align:middle}.drawsides input[type=number]{width:96px}.drawsides .chip{margin:0}
@@ -402,6 +403,7 @@ function normDesign(d){
   if (o.bearerPos != null && !Array.isArray(o.bearerPos)) o.bearerPos = null;
   if (o.balSides != null && !Array.isArray(o.balSides)) o.balSides = null;
   o.drawing = d.drawing === true; if (!Array.isArray(o.drawPts)) o.drawPts = [];
+  o.parentId = typeof d.parentId === 'string' ? d.parentId : ''; o.levelName = typeof d.levelName === 'string' ? d.levelName : ''; o.ox = +d.ox || 0; o.oy = +d.oy || 0;
   if (o.kind !== 'resto' && o.kind !== 'redeck') o.kind = 'build';
   ['pts','house','steps','extras'].forEach(k => { if (!Array.isArray(o[k])) o[k] = blankDesign()[k]; });
   if (o.pts.length < 3) o.pts = blankDesign().pts;
@@ -1374,12 +1376,15 @@ const GST_RATE = 0.1;
 
 /* plan drawing as SVG. o: {boards, frame, dims, handles, print} */
 function planSvg(d, g, o){
-  const SP = stepPlaces(d), B = bbox(d.pts), size = Math.max(B.w, B.h, 2000), pad = size * 0.14 + 300 + Math.max(0, ...SP.map(st => st.n * st.going));
+  const SP = stepPlaces(d), B = bbox(d.pts.concat(...(o.ghosts || []).map(x => x.pts))), size = Math.max(B.w, B.h, 2000), pad = size * 0.14 + 300 + Math.max(0, ...SP.map(st => st.n * st.going));
   const fs = size / (o.print ? 40 : 30), sw = size / 900;
   const vb = [B.x0 - pad, B.y0 - pad, B.w + pad * 2, B.h + pad * 2];
   const pts = d.pts.map(p => p.join(',')).join(' ');
   const t = (x, y, s, extra) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="middle"' + (extra || '') + '>' + esc(s) + '</text>';
   let s = '<svg class="plansvg" id="dzSvg" viewBox="' + vb.join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
+  (o.ghosts || []).forEach(gh => { const gb = bbox(gh.pts);
+    s += '<polygon points="' + gh.pts.map(p => p.join(',')).join(' ') + '" fill="#f3f1ec" stroke="#9aa39d" stroke-width="' + sw * 2 + '" stroke-dasharray="' + sw * 10 + ' ' + sw * 6 + '"/>' +
+      t(gb.x0 + gb.w / 2, gb.y0 + gb.h / 2, gh.label, ' fill="#8a958f" font-size="' + fs * 0.7 + '"'); });
   const col = o.boards ? g.bp.col : '#eef2ec';
   s += '<polygon points="' + pts + '" fill="' + col + '" fill-opacity="' + (o.boards ? 0.9 : 1) + '"/>';
   if (o.boards) {
@@ -1871,12 +1876,12 @@ function dzScene(d, g, mode){
   return F;
 }
 function dzCamDefault(d){
-  const B = bbox(d.pts), size = Math.max(B.w, B.h, 3000);
-  return {yaw: -0.55, pitch: 0.5, dist: size * 1.65, tx: B.x0 + B.w / 2, ty: -(B.y0 + B.h / 2), tz: Math.max(+d.height || 0, 200) / 2};
+  const L = levelsOf(d), B = bbox(L.length > 1 ? [].concat(...L.map(levelPts)) : d.pts), size = Math.max(B.w, B.h, 3000), hh = Math.max(...L.map(x => +x.height || 0), +d.height || 0);
+  return {yaw: -0.55, pitch: 0.5, dist: size * 1.65, tx: B.x0 + B.w / 2, ty: -(B.y0 + B.h / 2), tz: Math.max(hh, 200) / 2};
 }
 function dzRender3d(canvas, d, g, cam, mode){
   const ctx = canvas.getContext('2d'), Wd = canvas.width, Ht = canvas.height;
-  const F = dzScene(d, g, mode);
+  const F = sceneFor(d, g, mode);
   const cp = Math.cos(cam.pitch), cpos = [cam.tx + cam.dist * Math.sin(cam.yaw) * cp, cam.ty - cam.dist * Math.cos(cam.yaw) * cp, cam.tz + cam.dist * Math.sin(cam.pitch)];
   const fw = [cam.tx - cpos[0], cam.ty - cpos[1], cam.tz - cpos[2]], fl = Math.hypot(fw[0], fw[1], fw[2]); fw[0] /= fl; fw[1] /= fl; fw[2] /= fl;
   let rt = [fw[1], -fw[0], 0]; const rl = Math.hypot(rt[0], rt[1]) || 1; rt = [rt[0] / rl, rt[1] / rl, 0];
@@ -1959,6 +1964,101 @@ function dz3Bind(){
 }
 window.addEventListener('resize', () => { if (view === 'design' && dzLayer === '3d') dz3Draw(); });
 
+/* multi-level decks. Level 1 is the design itself; every other level is a design of its own with parentId pointing at
+   level 1 and ox/oy (mm) placing it on level 1's plan. Each level has its own shape, height, frame, steps and balustrade.
+   Name, client, job type, boards and oil are shared. Prices and materials add the levels together. */
+const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview'];
+function levelRoot(d){ return d && d.parentId ? (state.designs.find(x => x.id === d.parentId) || d) : d; }
+function levelsOf(d){ const r = levelRoot(d); return r ? [r].concat(state.designs.filter(x => x.parentId === r.id)) : []; }
+function levelLabel(x, i){ return x.levelName || 'Level ' + (i + 1); }
+function levelOff(x){ return x.parentId ? [+x.ox || 0, +x.oy || 0] : [0, 0]; }
+function levelPts(x){ const o = levelOff(x); return x.pts.map(p => [p[0] + o[0], p[1] + o[1]]); }
+function dzCalcAll(d){
+  const L = levelsOf(d);
+  if (L.length < 2) { const g = dzCalc(L[0] || d); return Object.assign({}, g, {multi: false, levels: [L[0] || d], gs: [g]}); }
+  const gs = L.map(x => dzCalc(x)), RT = rates(), map = {}, lines = [], lab = [], lmap = {};
+  gs.forEach(g => g.lines.forEach(l => { const k = l.grp + '|' + l.name + '|' + l.each; if (!map[k]) { map[k] = Object.assign({}, l, {qty: 0, cost: 0}); lines.push(map[k]); } map[k].qty += l.qty; map[k].cost += l.cost; }));
+  gs.forEach(g => g.labour.forEach(l => { const k = l.name + '|' + l.unit; if (!lmap[k]) { lmap[k] = Object.assign({}, l, {qty: 0, total: 0}); lab.push(lmap[k]); } lmap[k].qty = Math.round((lmap[k].qty + l.qty) * 10) / 10; lmap[k].total += l.total; }));
+  const area = gs.reduce((s, g) => s + g.area, 0);
+  // the small deck labour rate goes by the whole deck, not each level
+  lab.forEach(l => { if (/^Build deck/.test(l.name)) { l.rate = area < (+RT.smallUnder || 20) ? (RT.buildM2Small || RT.buildM2) : RT.buildM2; l.total = l.qty * l.rate; } });
+  const matInc = lines.reduce((s, l) => s + l.cost, 0), matEx = matInc / (1 + GST_RATE), matSell = matEx * (1 + (+RT.markup || 0) / 100);
+  const labEx = lab.reduce((s, l) => s + l.total, 0), subEx = matSell + labEx, total = Math.round(subEx * (1 + GST_RATE));
+  const warn = []; gs.forEach((g, i) => g.warn.forEach(w => warn.push(levelLabel(L[i], i) + ': ' + w)));
+  levelJoins(L).forEach(j => { if (j.diff >= 60) warn.push(j.a + ' to ' + j.b + ': the ' + mm(j.diff) + 'mm change in height needs ' + (j.risers > 1 ? (j.risers - 1) + ' step' + pl(j.risers - 1) + ' (' + j.risers + ' risers of ' + mm(j.rise) + 'mm)' : 'a single ' + mm(j.rise) + 'mm step') + ' where they meet. Add them as Steps on the higher level.'); });
+  return {multi: true, levels: L, gs: gs, area: area, lines: lines, labour: lab, matInc: matInc, matEx: matEx, matSell: matSell, labEx: labEx, subEx: subEx, total: total, warn: warn};
+}
+// where two levels meet: the shared stretch of edge and the change in height across it
+function levelJoins(L){
+  const out = [], E = L.map(x => { const P = levelPts(x); return P.map((p, i) => [p, P[(i + 1) % P.length]]); });
+  for (let a = 0; a < L.length; a++) for (let b = a + 1; b < L.length; b++) {
+    E[a].forEach(ea => E[b].forEach(eb => {
+      const hz = Math.abs(ea[0][1] - ea[1][1]) < 1 && Math.abs(eb[0][1] - eb[1][1]) < 1 && Math.abs(ea[0][1] - eb[0][1]) < 5;
+      const vt = Math.abs(ea[0][0] - ea[1][0]) < 1 && Math.abs(eb[0][0] - eb[1][0]) < 1 && Math.abs(ea[0][0] - eb[0][0]) < 5;
+      if (!hz && !vt) return;
+      const k = hz ? 0 : 1, lo = Math.max(Math.min(ea[0][k], ea[1][k]), Math.min(eb[0][k], eb[1][k])), hi = Math.min(Math.max(ea[0][k], ea[1][k]), Math.max(eb[0][k], eb[1][k]));
+      if (hi - lo < 100) return;
+      const diff = Math.abs((+L[a].height || 0) - (+L[b].height || 0)), risers = Math.max(1, Math.ceil(diff / 190));
+      const mid = hz ? [(lo + hi) / 2, ea[0][1]] : [ea[0][0], (lo + hi) / 2];
+      out.push({a: levelLabel(L[a], a), b: levelLabel(L[b], b), len: hi - lo, mid: mid, horiz: hz, diff: diff, risers: risers, rise: diff / risers});
+    }));
+  }
+  return out;
+}
+function levelsSvg(d, o){
+  o = o || {};
+  const L = levelsOf(d), all = [].concat(...L.map(levelPts)), B = bbox(all), size = Math.max(B.w, B.h, 2000), pad = size * 0.14 + 300;
+  const fs = size / (o.print ? 40 : 30), sw = size / 900, hs = L.map(x => +x.height || 0), hMax = Math.max(...hs), hMin = Math.min(...hs);
+  const t = (x, y, s, extra) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="middle"' + (extra || '') + '>' + esc(s) + '</text>';
+  let s = '<svg class="plansvg" viewBox="' + [B.x0 - pad, B.y0 - pad, B.w + pad * 2, B.h + pad * 2].join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
+  L.forEach((x, i) => {
+    const P = levelPts(x), f = hMax > hMin ? 0.75 + 0.25 * (1 - ((+x.height || 0) - hMin) / (hMax - hMin)) : 0.9;
+    s += '<polygon points="' + P.map(p => p.join(',')).join(' ') + '" fill="' + shadeHex('#c8a27a', f) + '" stroke="' + (x === d ? '#b4442c' : '#1c2420') + '" stroke-width="' + sw * (x === d ? 4 : 2.5) + '"/>';
+    P.forEach((p, k) => { if (x.house.indexOf(k) >= 0) { const q = P[(k + 1) % P.length]; s += '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" stroke="#555" stroke-width="' + sw * 9 + '" stroke-dasharray="' + sw * 12 + ' ' + sw * 6 + '"/>'; } });
+    const b = bbox(P), g = dzCalc(x);
+    s += t(b.x0 + b.w / 2, b.y0 + b.h / 2 - fs * 0.7, levelLabel(x, i), ' font-weight="bold" fill="#1c2420"');
+    s += t(b.x0 + b.w / 2, b.y0 + b.h / 2 + fs * 0.6, mm(x.height) + ' high · ' + m2(g.area) + ' m²', ' fill="#1c2420" font-size="' + fs * 0.75 + '"');
+    if (o.dims !== false) { s += t(b.x0 + b.w / 2, b.y0 - fs * 0.8, mm(b.w), ' fill="#5f6b65" font-size="' + fs * 0.7 + '"'); const lx = b.x0 - fs * 0.9, ly = b.y0 + b.h / 2; s += t(lx, ly, mm(b.h), ' fill="#5f6b65" font-size="' + fs * 0.7 + '" transform="rotate(-90 ' + lx + ' ' + ly + ')"'); }
+  });
+  levelJoins(L).forEach(j => { if (!j.diff) return; const m = j.mid;
+    s += t(m[0], m[1], (j.diff ? mm(j.diff) + ' drop, ' + j.risers + ' risers of ' + mm(j.rise) : 'level'), ' fill="#b4442c" font-weight="bold" font-size="' + fs * 0.65 + '" stroke="#fff" stroke-width="' + fs * 0.3 + '" paint-order="stroke"' + (j.horiz ? '' : ' transform="rotate(-90 ' + m[0] + ' ' + m[1] + ')"')); });
+  return s + '<text x="' + (B.x0 + B.w / 2) + '" y="' + (B.y1 + pad * 0.6) + '" font-size="' + fs * 0.7 + '" fill="#5f6b65" text-anchor="middle">Overall ' + mm(B.w) + ' x ' + mm(B.h) + '. Darker = higher. Red = where two levels meet.</text></svg>';
+}
+function levelPanel(d){
+  const L = levelsOf(d); if (L.length < 2) return '';
+  const i = L.indexOf(d), child = !!d.parentId;
+  return '<section class="panel"><h2>' + esc(levelLabel(d, i)) + '</h2><div class="grid2">' +
+    '<label>Level name<input data-dz="levelName" value="' + esc(d.levelName || '') + '" placeholder="' + esc('Level ' + (i + 1)) + '"></label>' +
+    '<label>Height to top of boards (mm)<input type="number" data-dz="height" value="' + (d.height || 0) + '" step="10" min="0"></label>' +
+    (child ? '<label>Across from Level 1\'s left edge (mm)<input type="number" data-dz="ox" value="' + (+d.ox || 0) + '" step="50"></label><label>Down from Level 1\'s top edge (mm)<input type="number" data-dz="oy" value="' + (+d.oy || 0) + '" step="50"></label>' : '') + '</div>' +
+    (child ? '<p class="sub" style="margin:6px 0 4px">Put it hard against Level 1:</p><div class="actions" style="margin:0">' + [['r','On the right'],['b','Below'],['l','On the left'],['t','Above']].map(x => '<button type="button" class="btn small" data-act="dzLvlPlace" data-where="' + x[0] + '">' + x[1] + '</button>').join('') +
+      '<button type="button" class="btn small danger" data-act="dzDel">Delete this level</button></div>' : '<p class="sub" style="margin:6px 0 0">The other levels are placed from this one. Boards, client and job type are the same on every level.</p>') + '</section>';
+}
+function levelPlace(d, where){
+  const r = levelRoot(d), RB = bbox(r.pts), CB = bbox(d.pts);
+  if (where === 'r') { d.ox = RB.x1 - CB.x0; d.oy = RB.y0 - CB.y0; }
+  if (where === 'l') { d.ox = RB.x0 - CB.x1; d.oy = RB.y0 - CB.y0; }
+  if (where === 'b') { d.ox = RB.x0 - CB.x0; d.oy = RB.y1 - CB.y0; }
+  if (where === 't') { d.ox = RB.x0 - CB.x0; d.oy = RB.y0 - CB.y1; }
+}
+function dzAddLevel(){
+  const d = curDesign(); if (!d) return;
+  const r = levelRoot(d), L = levelsOf(d), c = blankDesign();
+  ['name', 'board', 'leadId', 'kind', 'oil', 'dir', 'frame', 'fascia', 'fasciaRows', 'joist', 'bearer', 'bearerPly'].forEach(k => { c[k] = r[k]; });
+  c.parentId = r.id; c.levelName = 'Level ' + (L.length + 1); if (!r.levelName) r.levelName = 'Level 1';
+  c.drawing = false; c.drawPts = []; c.tpl = {kind: 'rect', L: 3, W: 3, a: 1, b: 1}; c.pts = tplPoints(c.tpl); c.house = [];
+  const h = +r.height || 0; c.height = h >= 450 ? h - 300 : h + 300;
+  levelPlace(c, 'r');
+  state.designs.push(c); designId = c.id; dzSel = -1; dzLayer = 'shape'; touch(c); render(); toast(c.levelName + ' added. Change its shape and height on the right.');
+}
+// the 3D scene for every level, each moved to where it sits on level 1's plan
+function sceneFor(d, g, mode){
+  const L = levelsOf(d); if (L.length < 2) return dzScene(d, g, mode);
+  const F = [];
+  L.forEach((x, i) => { const o = levelOff(x), sc = dzScene(x, x === d ? g : dzCalc(x), mode);
+    sc.forEach(f => { if (i && f.flat && f.col === '#9dbb7c') return; f.p = f.p.map(q => [q[0] + o[0], q[1] - o[1], q[2]]); F.push(f); }); });
+  return F;
+}
 /* drawing a deck on a blank grid: tap each corner (or type each side), the length of every side shows as you go.
    Lines snap square when they are close to square, and line up with the start corner so the shape closes neatly. */
 function drawSnap(d, p){
@@ -2024,14 +2124,14 @@ function drawAdd(d, p){
   P.push(p); touch(d); renderMain();
 }
 function renderDesigns(){
-  const list = state.designs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+  const list = state.designs.filter(x => !x.parentId).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   let h = '<div class="viewhead"><div><h1>Deck designs</h1><p class="sub" style="margin:0">Draw the deck, get the materials and the price, print the site drawings and the client quote.</p></div>' +
     '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrices">Price list and rules</button><button type="button" class="btn" data-act="dzNewResto">+ New restoration</button><button type="button" class="btn" data-act="dzNewRedeck">+ New re-deck</button><button type="button" class="btn primary" data-act="dzNew">+ New design</button></div></div>';
   if (!list.length) return h + '<p class="empty">No designs yet. Start one here, or from a lead with <b>Design a deck</b>.</p>';
   return h + '<div class="list">' + list.map(x => {
-    const l = x.leadId ? find(x.leadId) : null, g = dzCalc(x), kindTxt = x.kind === 'resto' ? 'Restoration · ' : x.kind === 'redeck' ? 'Re-deck · ' : '';
+    const l = x.leadId ? find(x.leadId) : null, g = dzCalcAll(x), nLv = levelsOf(x).length, kindTxt = (nLv > 1 ? nLv + ' levels · ' : '') + (x.kind === 'resto' ? 'Restoration · ' : x.kind === 'redeck' ? 'Re-deck · ' : ''), bpName = (x.drawing ? '' : dzCalc(x).bp.name);
     if (x.drawing) return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + kindTxt + (l ? esc(l.name) + ' · ' : '') + 'Shape not drawn yet</span><span class="right">' + nice(x.updated) + '</span></div>';
-    return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + kindTxt + (l ? esc(l.name) + ' · ' : '') + m2(g.area) + ' m² · ' + esc(g.bp.name.replace(/, \d.*$/, '')) + '</span>' +
+    return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + kindTxt + (l ? esc(l.name) + ' · ' : '') + m2(g.area) + ' m² · ' + esc(bpName.replace(/, \d.*$/, '')) + '</span>' +
       '<span class="right"><b>' + cash(Math.round(g.subEx)) + '</b> ex GST · ' + nice(x.updated) + '</span></div>';
   }).join('') + '</div>';
 }
@@ -2047,18 +2147,23 @@ function renderDesign(){
   if ((resto || redeck) && (dzLayer === 'frame' || dzLayer === 'setout')) dzLayer = 'boards';
   if (d.drawing) dzLayer = 'shape';
   if (dzLayer === 'steps' && (resto || redeck || !stepPlaces(d).length)) dzLayer = 'shape';
+  const LV = levelsOf(d), multi = LV.length > 1;
+  if (dzLayer === 'levels' && !multi) dzLayer = 'shape';
   const f = (label, html) => '<label>' + label + html + '</label>';
   const num = (k, v, step, extra) => '<input type="number" data-dz="' + k + '" value="' + (v === 0 ? 0 : (v || '')) + '" step="' + (step || 'any') + '" min="0"' + (extra || '') + '>';
   let h = '<div class="viewhead"><div><button type="button" class="linkbtn" data-act="dzBack">&lsaquo; All designs</button>' +
     '<h1 style="margin-top:4px"><input class="titlein" data-dz="name" value="' + esc(d.name) + '" aria-label="Design name"></h1></div>' +
     '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrint" data-kind="site">' + (resto || redeck ? 'Job sheet' : 'Site drawings') + '</button><button type="button" class="btn" data-act="dzPrint" data-kind="order">Materials list</button>' +
     '<button type="button" class="btn" data-act="dzPrint" data-kind="client">Client quote</button>' + (d.leadId ? '<button type="button" class="btn primary" data-act="dzUse">Use this price on the lead</button>' : '') + '</div></div>';
-  h += '<div class="dz"><div class="dzplan"><div class="segbtn" style="margin-bottom:8px">' +
-    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['steps','Steps'],['3d','3D']].filter(m => !(d.drawing && m[0] !== 'shape') && !((resto || redeck) && (m[0] === 'frame' || m[0] === 'setout' || m[0] === 'steps')) && !(m[0] === 'steps' && !stepPlaces(d).length)).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+  h += '<div class="dz"><div class="dzplan"><div class="lvlbar">' + (multi ? LV.map((x, i) => '<button type="button" class="btn small' + (x === d ? ' primary' : '') + '" data-act="dzLevel" data-dz="' + x.id + '">' + esc(levelLabel(x, i)) + ' <span class="meta">' + mm(x.height) + '</span></button>').join('') : '') +
+    (d.drawing ? '' : '<button type="button" class="btn small" data-act="dzAddLevel">+ Add a level</button>') + '</div>' +
+    '<div class="segbtn" style="margin-bottom:8px">' +
+    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['steps','Steps'],['3d','3D']].concat(multi ? [['levels','All levels']] : []).filter(m => !(d.drawing && m[0] !== 'shape') && !((resto || redeck) && (m[0] === 'frame' || m[0] === 'setout' || m[0] === 'steps')) && !(m[0] === 'steps' && !stepPlaces(d).length)).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
     '<div id="dzPlan"></div><p class="meta" id="dzHint"></p></div>';
   h += '<div class="dzside">' +
     '<section class="panel"><h2>Job type</h2><div class="seg">' + [['build','New deck build'],['redeck','Re-deck (new boards, existing frame)'],['resto','Deck restoration (sand and oil)']].map(k => '<label><input type="radio" name="dzkind" data-dz="kind" value="' + k[0] + '"' + (d.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div></section>' +
     '<section class="panel"><h2>Client</h2>' + f('', '<select data-dz="leadId"><option value="">Not linked to a lead</option>' + opt(d.leadId, leads) + '</select>') + '</section>' +
+    levelPanel(d) +
     '<section class="panel"><h2>Shape</h2><div class="seg">' + [['draw','Draw it'],['rect','Rectangle'],['L','L-shape']].map(k => '<label><input type="radio" name="dzk" data-dz="tpl.kind" value="' + k[0] + '"' + (tp.kind === k[0] || (k[0] === 'draw' && tp.kind === 'custom') ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div>' +
       (d.drawing ? '<div id="dzDrawSide">' + drawSidesHtml(d) + '</div>' :
       ((tp.kind === 'rect' || tp.kind === 'L') ? '<div class="grid2">' + f('Length (m)', num('tpl.L', tp.L, 0.01)) + f('Width (m)', num('tpl.W', tp.W, 0.01)) +
@@ -2193,6 +2298,7 @@ function actualsHtml(d, g, R){
 function dzQty(d, g){
   const R = rates();
   let h = '<section class="section" style="max-width:none;margin-top:18px"><h2>Quantities and price</h2>';
+  if (g.multiNote) h += '<p class="sub">' + esc(g.multiNote) + '</p>';
   if (g.warn.length) h += g.warn.map(w => '<p class="warnline">' + esc(w) + '</p>').join('');
   if (g.resto) h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim) + 'mm around') + tile(g.resto.tins + ' x 10L', esc(g.resto.oilName), Math.ceil(g.resto.litres) + 'L for ' + g.resto.coats + ' coat' + pl(g.resto.coats)) +
     tile(g.resto.replace ? g.resto.replace + 'm' : 'None', 'Boards to replace', '') + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
@@ -2234,11 +2340,18 @@ function dzRefresh(){
       '<div class="d3bar"><div class="segbtn">' + [['finished','Finished deck'],['frame','Frame only']].map(m => '<button type="button" data-act="dz3mode" data-m="' + m[0] + '"' + (dz3mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
       '<button type="button" class="btn small" data-act="dz3reset">Reset view</button><button type="button" class="btn small" data-act="dz3save">Save picture</button></div>';
     dz3Bind(); dz3Draw();
-  } else if (plan && dzLayer === 'steps') plan.innerHTML = stepsHtml(d, g);
+  } else if (plan && dzLayer === 'levels') plan.innerHTML = levelsSvg(d);
+  else if (plan && dzLayer === 'steps') plan.innerHTML = stepsHtml(d, g);
+  else if (plan && dzLayer === 'shape' && levelsOf(d).length > 1) { // the other levels show as dashed outlines so this one can be lined up
+    const me = levelOff(d), ghosts = levelsOf(d).filter(x => x !== d && !x.drawing).map((x, i) => { const o = levelOff(x); return {pts: x.pts.map(p => [p[0] + o[0] - me[0], p[1] + o[1] - me[1]]), label: levelLabel(x, levelsOf(d).indexOf(x)) + ', ' + mm(x.height) + ' high'}; });
+    plan.innerHTML = planSvg(d, g, {dims: true, handles: true, ghosts: ghosts});
+  }
   else if (plan && dzLayer === 'setout') plan.innerHTML = setoutSvg(d, g) + setoutTable(d, g);
   else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape', drag: dzLayer === 'frame'});
   const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === 'setout' ? 'Red lines are string lines through each row of stirrups. Spacings are to stirrup centres.' : dzLayer === 'steps' ? 'Side view of each set of steps: every rise and going, the stringers and a check against the building code.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
-  const q = $('#dzQty'); if (q) q.innerHTML = dzQty(d, g);
+  const q = $('#dzQty'); if (q) { const A = dzCalcAll(d);
+    q.innerHTML = dzQty(d, A.multi ? Object.assign({}, g, {lines: A.lines, labour: A.labour, matInc: A.matInc, matEx: A.matEx, matSell: A.matSell, labEx: A.labEx, subEx: A.subEx, total: A.total, warn: A.warn, area: A.area,
+      multiNote: 'Price, materials and labour are for all ' + A.levels.length + ' levels (' + m2(A.area) + ' m²). Joists, bearers, footings and the cutting list are for ' + levelLabel(d, A.levels.indexOf(d)) + '.'}) : g); }
   const ae = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
   const bk = $('#dzBrk'); if (bk && ae.dzbreak == null) bk.innerHTML = breakPanel(d, g);
   const br = $('#dzBear'); if (br && ae.dzbear == null) br.innerHTML = bearPanel(d, g);
@@ -2275,7 +2388,7 @@ function renderPrices(){
 }
 
 /* printable sheets */
-function openSheet(title, body){
+function openSheetWin(title, body){
   const w = window.open('', '_blank');
   if (!w) { alert('Your browser blocked the new tab. Allow pop-ups for this page and try again.'); return; }
   w.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(title) + '</title><style>' +
@@ -2295,9 +2408,17 @@ function sheetHead(title, d){
   return '<div class="head"><div><h1>' + esc(title) + '</h1><div class="meta">' + esc(d.name) + (l ? ' · ' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') : '') + ' · ' + longDay(today()) + '</div></div>' +
     '<div style="text-align:right"><b>' + esc(B.legal || state.settings.business || 'Quote Board') + '</b>' + (B.abn ? '<div class="meta">ABN ' + esc(B.abn) + '</div>' : '') + (B.phone ? '<div class="meta">' + esc(B.phone) + '</div>' : '') + (B.email ? '<div class="meta">' + esc(B.email) + '</div>' : '') + '</div></div>';
 }
-function dzPrint(kind){
-  const d = curDesign(); if (!d) return;
-  const g = dzCalc(d), R = rules(), B = state.settings.biz || {}, l = d.leadId ? find(d.leadId) : null;
+function dzPrint(kind, dIn, sink){
+  const d = dIn || curDesign(); if (!d) return;
+  const openSheet = sink || openSheetWin;
+  if (kind === 'site' && !sink && levelsOf(d).length > 1) { // one set of drawings per level, after a plan of all the levels
+    const L = levelsOf(d), r = L[0]; let body = '<div class="page">' + sheetHead('All levels', r) + levelsSvg(d, {print: true}) + '<table><tbody>' +
+      L.map((x, i) => '<tr><th>' + esc(levelLabel(x, i)) + '</th><td>' + mm(x.height) + 'mm to top of boards, ' + m2(dzCalc(x).area) + ' m²' + (x.parentId ? ', placed ' + mm(x.ox) + ' across and ' + mm(x.oy) + ' down from ' + esc(levelLabel(r, 0)) + 's top left corner' : '') + '</td></tr>').join('') +
+      levelJoins(L).filter(j => j.diff).map(j => '<tr><th>' + esc(j.a + ' to ' + j.b) + '</th><td>' + mm(j.diff) + 'mm drop: ' + j.risers + ' risers of ' + mm(j.rise) + 'mm where they meet</td></tr>').join('') + '</tbody></table></div>';
+    L.forEach((x, i) => dzPrint('site', x, (title, html) => { body += html.replace(/<h1>/g, '<h1>' + esc(levelLabel(x, i)) + ': '); }));
+    openSheet('Site drawings: ' + r.name, body); return;
+  }
+  const g = dzCalc(d), A = dzCalcAll(d), R = rules(), B = state.settings.biz || {}, l = d.leadId ? find(d.leadId) : null;
   if (kind === 'site' && g.resto) {
     const rs = d.resto, ri = g.resto, steps = [];
     if (rs.wash) steps.push('Pressure wash. Apply UltraPrep cleaner as per the tin, scrub, rinse and let the deck dry.');
@@ -2346,19 +2467,19 @@ function dzPrint(kind){
       '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div></div>');
   }
   if (kind === 'order') {
-    const grp = {}; g.lines.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
+    const grp = {}; A.lines.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
     openSheet('Materials: ' + d.name, '<div class="page">' + sheetHead('Materials list', d) +
       Object.keys(grp).map(k => '<h2>' + esc(k) + '</h2><table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Each ex GST</th><th>Cost ex GST</th></tr></thead><tbody>' +
         grp[k].map(x => '<tr><td>' + esc(x.name) + '</td><td>' + x.qty + '</td><td>' + x.unit + '</td><td>' + cash(Math.round(x.each / (1 + GST_RATE) * 100) / 100) + '</td><td>' + cash(Math.round(x.cost / (1 + GST_RATE) * 100) / 100) + '</td></tr>').join('') + '</tbody></table>').join('') +
-      '<p><b>Total ' + cash(Math.round(g.matEx)) + ' ex GST</b> (' + cash(Math.round(g.matInc)) + ' inc GST) <span class="meta">at Decking Perth online prices, ' + PRICE_DATE + '</span></p></div>');
+      (A.multi ? '<p class="meta">All ' + A.levels.length + ' levels together.</p>' : '') + '<p><b>Total ' + cash(Math.round(A.matEx)) + ' ex GST</b> (' + cash(Math.round(A.matInc)) + ' inc GST) <span class="meta">at Decking Perth online prices, ' + PRICE_DATE + '</span></p></div>');
   }
   if (kind === 'client') {
-    const text = d.overview || overviewText(d, g), ex = Math.round(g.subEx), dep = Math.round(ex / 2), gst = r => Math.round(r * (1 + GST_RATE));
+    const rt = levelRoot(d), text = rt.overview || (A.multi ? A.levels.map((x, i) => levelLabel(x, i) + ' (' + mm(x.height) + 'mm high): ' + overviewText(x, A.gs[i])).join('\n\n') : overviewText(d, g)), ex = Math.round(A.subEx), dep = Math.round(ex / 2), gst = r => Math.round(r * (1 + GST_RATE));
     openSheet('Quote: ' + d.name, '<div class="page">' + sheetHead('Quote', d) +
       (l ? '<p><b>Prepared for</b> ' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') + (l.email ? ' · ' + esc(l.email) : '') + '</p>' : '') +
       '<h2>Project overview</h2><p class="pre">' + esc(text) + '</p>' +
       '<img class="r3" src="' + dz3Image(d, g, 'finished', 1600, 900) + '" alt="3D view of the deck"><p class="meta">Artist\'s impression. Colours and finishes are a guide only.</p>' +
-      planSvg(d, g, {boards: true, dims: true, print: true}) +
+      (A.multi ? levelsSvg(d, {print: true}) : planSvg(d, g, {boards: true, dims: true, print: true})) +
       '<table><tbody><tr><td><b>Price ex GST</b></td><td class="total">' + cash(ex) + '</td></tr><tr><td>GST</td><td>' + cash(gst(ex) - ex) + '</td></tr><tr><td>Total inc GST</td><td>' + cash(gst(ex)) + '</td></tr>' +
         '<tr><td>Deposit to secure your start date (50%)</td><td>' + cash(dep) + ' ex GST <span class="meta">(' + cash(gst(dep)) + ' inc GST)</span></td></tr><tr><td>Balance on completion</td><td>' + cash(ex - dep) + ' ex GST <span class="meta">(' + cash(gst(ex) - gst(dep)) + ' inc GST)</span></td></tr></tbody></table>' + qrBlock(B) +
       (B.terms ? '<h2>Terms</h2><div class="pre">' + esc(B.terms) + '</div>' : '') +
@@ -2413,8 +2534,10 @@ function dzSet(d, key, val){
     d.resto[k] = typeof val === 'boolean' || k === 'cond' || k === 'oil' ? val : (+val || 0);
     touch(d); dzRefresh(); return;
   }
-  if (['height','balustrade','demo','skips'].indexOf(key) >= 0) val = +val || 0;
+  if (['height','balustrade','demo','skips','ox','oy'].indexOf(key) >= 0) val = +val || 0;
   d[key] = val;
+  if (LEVEL_SHARED.indexOf(key) >= 0) levelsOf(d).forEach(x => { if (x !== d) { x[key] = val; x.updated = today(); } });
+  if (key === 'ox' || key === 'oy' || key === 'levelName') { renderMain(); return; }
   touch(d);
   if (key === 'name') return;
   if (key === 'kind') { if (val !== 'build' && (dzLayer === 'frame' || dzLayer === 'setout')) dzLayer = 'boards'; if (val === 'redeck' && !d.skips) d.skips = 1; renderMain(); return; }
@@ -2958,8 +3081,8 @@ function detailModal(l){
   if (l.stage === 'quoted') { b.push(['followed','Followed up today']); b.push(['snooze','Push back']); b.push(['won','Won']); b.push(['lost','Lost']); }
   if (l.stage !== 'lost') b.push(['design','Design a deck'], ['redeck','Re-deck'], ['resto','Deck restoration']);
   if (l.stage === 'won' && !l.job.done) b.push(['cal','Put on the calendar']);
-  const dzs = state.designs.filter(x => x.leadId === l.id);
-  const dzBits = !dzs.length ? '' : '<h3>Deck designs</h3><ul class="history">' + dzs.map(x => '<li><span>' + nice(x.updated) + '</span><button type="button" class="linkbtn" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</button> ' + (x.drawing ? 'shape not drawn yet' : cash(dzCalc(x).total)) + '</li>').join('') + '</ul>';
+  const dzs = state.designs.filter(x => x.leadId === l.id && !x.parentId);
+  const dzBits = !dzs.length ? '' : '<h3>Deck designs</h3><ul class="history">' + dzs.map(x => '<li><span>' + nice(x.updated) + '</span><button type="button" class="linkbtn" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</button> ' + (x.drawing ? 'shape not drawn yet' : cash(dzCalcAll(x).total)) + '</li>').join('') + '</ul>';
   if (l.stage === 'won' || l.stage === 'lost') b.push(['reopen','Reopen as quoted']);
   const ph = Array.isArray(l.photos) ? l.photos : [];
   const photoBits = !ph.length ? '' : '<h3>Photos from the website</h3><div class="webphotos"><button type="button" class="btn small" data-act="webPhotos" data-id="' + l.id + '">Show ' + ph.length + ' photo' + pl(ph.length) + '</button></div>';
@@ -3508,6 +3631,9 @@ document.addEventListener('click', e => {
     case 'dzNew': dzNew(''); break;
     case 'dzNewResto': dzNew('', 'resto'); break;
     case 'dzNewRedeck': dzNew('', 'redeck'); break;
+    case 'dzLevel': designId = b.dataset.dz; dzSel = -1; dz3cam = null; renderMain(); break;
+    case 'dzAddLevel': dzAddLevel(); break;
+    case 'dzLvlPlace': { const d = curDesign(); if (!d || !d.parentId) break; levelPlace(d, b.dataset.where); touch(d); renderMain(); break; }
     case 'dzDrawDir': case 'dzDrawUndo': case 'dzDrawClear': case 'dzDrawDone': case 'dzRedraw': {
       const d = curDesign(); if (!d) break;
       if (a === 'dzRedraw') { d.drawing = true; d.drawPts = []; d.tpl.kind = 'draw'; dzSel = -1; dzLayer = 'shape'; touch(d); renderMain(); break; }
@@ -3563,12 +3689,15 @@ document.addEventListener('click', e => {
       if (a === 'dzDelStep') d.steps.splice(+b.dataset.i, 1);
       if (a === 'dzAddExtra') d.extras.push({desc: '', qty: 1, price: 0});
       if (a === 'dzDelExtra') d.extras.splice(+b.dataset.i, 1);
-      if (a === 'dzDup') { const c = clone(d); c.id = uid(); c.name = d.name + ' (copy)'; c.created = c.updated = today(); state.designs.push(c); designId = c.id; touch(c); render(); toast('Copied. You\'re now on the copy.'); break; }
-      if (a === 'dzDel') { if (!confirm('Delete the design "' + d.name + '"?')) break; snap(); state.designs = state.designs.filter(x => x !== d); view = 'designs'; commit('Design deleted.'); break; }
+      if (a === 'dzDup') { const r = levelRoot(d), kids = levelsOf(d).slice(1), c = clone(r); c.id = uid(); c.name = r.name + ' (copy)'; c.created = c.updated = today(); state.designs.push(c);
+        kids.forEach(k => { const ck = clone(k); ck.id = uid(); ck.parentId = c.id; ck.name = c.name; ck.created = ck.updated = today(); state.designs.push(ck); });
+        designId = c.id; touch(c); render(); toast('Copied' + (kids.length ? ' with all ' + (kids.length + 1) + ' levels' : '') + '. You\'re now on the copy.'); break; }
+      if (a === 'dzDel' && d.parentId) { if (!confirm('Delete ' + (d.levelName || 'this level') + ' from "' + d.name + '"?')) break; snap(); const r = levelRoot(d); state.designs = state.designs.filter(x => x !== d); designId = r.id; if (levelsOf(r).length < 2) r.levelName = ''; commit('Level deleted.'); break; }
+      if (a === 'dzDel') { const kids = levelsOf(d).slice(1); if (!confirm('Delete the design "' + d.name + '"' + (kids.length ? ' and all ' + (kids.length + 1) + ' levels' : '') + '?')) break; snap(); state.designs = state.designs.filter(x => x !== d && kids.indexOf(x) < 0); view = 'designs'; commit('Design deleted.'); break; }
       if (a === 'dzUse' && d.drawing) { toast('Finish drawing the deck shape first.'); break; }
       if (a === 'dzUse') {
         const l = find(d.leadId); if (!l) break;
-        const g = dzCalc(d); snap(); l.quoteAmount = g.total; logIt(l, 'Priced from deck design "' + d.name + '": ' + money(g.total), false);
+        const g = dzCalcAll(d); snap(); l.quoteAmount = g.total; logIt(l, 'Priced from deck design "' + d.name + '": ' + money(g.total), false);
         save();
         if (l.stage === 'new') { quoteModal(l); toast(cash(g.total) + ' is ready on ' + first(l) + '\'s quote. Save to mark it sent.'); }
         else { render(); toast(first(l) + '\'s quote is now ' + cash(g.total) + '.', true); }
