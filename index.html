@@ -977,12 +977,12 @@ const FASCIAS = [['none','No fascia'],['boards','Decking boards (2 rows)'],['fas
 // Hyne T3 Green+ MGP10 deck joist table, maximum span in mm at 450 centres: [single span, continuous span]
 const JOIST_SPANS = {'90x35':[900,1500], '90x45':[1400,1800], '140x45':[2600,3000], '190x45':[3600,4100]};
 const DEFAULT_RULES = {joistSpacing:400, joistSize:'90x45', bearerSize:'90x45', postSpacing:1200, bearerInset:150, waste:5, wasteLm:10, concreteBags:2, rise:175, going:290, oilCover:12, coats:2, cleanCover:80, screwsM2:30};
-const DEFAULT_RATES = {markup:20, buildM2:150, frameLm:25, fasciaLm:30, stepLm:180, balustradeLm:380, demoM2:45, skipBin:450, oilM2:25,
+const DEFAULT_RATES = {markup:0, smallUnder:20, buildM2Small:200, buildM2:180, frameLm:0, fasciaLm:0, stepLm:180, balustradeLm:380, demoM2:45, skipBin:450, oilM2:25,
   washM2:8, sandM2:30, sandHeavyM2:42, consumM2:4, punchM2:6, rescrewM2:25, boardLm:30, stepResto:50, railLm:25};
 const RULE_TEXT = {joistSpacing:'Joist spacing (mm)', joistSize:'Joist size', bearerSize:'Bearer size', postSpacing:'Footing spacing along a bearer (mm)', bearerInset:'Joist overhang past the end bearer (mm)',
   waste:'Waste on boards sold by length (%)', wasteLm:'Waste on random length boards (%)', concreteBags:'Concrete bags per footing', rise:'Step rise (mm)', going:'Step going (mm)', oilCover:'Oil coverage (m² per litre per coat)', coats:'Coats of oil',
   cleanCover:'Restoration: deck cleaner coverage (m² per 10L tin)', screwsM2:'Restoration: screws per m² for a full re-screw'};
-const RATE_TEXT = {markup:'Markup on materials (%)', buildM2:'Build labour per m²', frameLm:'Picture frame labour per metre', fasciaLm:'Fascia labour per metre', stepLm:'Steps labour per metre of tread',
+const RATE_TEXT = {markup:'Markup on materials (%)', smallUnder:'Small deck is under this size (m²)', buildM2Small:'Build labour per m², small deck', buildM2:'Build labour per m², bigger deck', frameLm:'Picture frame labour per metre (0 = in the m² rate)', fasciaLm:'Fascia labour per metre (0 = in the m² rate)', stepLm:'Steps labour per metre of tread',
   balustradeLm:'Balustrade per metre (supply and install)', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m² (for the usual number of coats)',
   washM2:'Restoration: pressure wash and clean per m²', sandM2:'Restoration: sanding per m² (light weathering)', sandHeavyM2:'Restoration: sanding per m² (heavy, grey or cupped)',
   consumM2:'Restoration: sanding discs and consumables per m²', punchM2:'Restoration: punch nails and fix loose boards per m²', rescrewM2:'Restoration: re-screw the whole deck per m²',
@@ -1174,7 +1174,7 @@ function dzCalc(d){
   // ---- labour and extras, ex GST ----
   const LB = [];
   const lab = (name, qty, rate, unit) => { if (qty > 0 && rate) LB.push({name: name, qty: qty, rate: +rate, unit: unit, total: qty * rate}); };
-  lab('Build deck: frame, footings and boards', Math.round(area * 10) / 10, RT.buildM2, 'm²');
+  lab('Build deck: frame, footings and boards', Math.round(area * 10) / 10, area < (+RT.smallUnder || 20) ? (RT.buildM2Small || RT.buildM2) : RT.buildM2, 'm²');
   if (fw) lab('Picture frame border', Math.round(perim / 100) / 10, RT.frameLm, 'm');
   if (d.fascia && d.fascia !== 'none') lab('Fascia', Math.round(exposedLen / 100) / 10, RT.fasciaLm, 'm');
   lab('Steps', Math.round(stepLm * 10) / 10, RT.stepLm, 'm of tread');
@@ -1669,12 +1669,12 @@ function dzQty(d, g){
     tile(g.bearerCount, 'Bearers ' + g.bSize, 'max joist span ' + mm(g.spanUsed[1])) + tile(g.footCount, 'Footings', g.stirrup) + tile(cash(g.total), 'Quote total inc GST', cash(Math.round(g.total / Math.max(g.area, 0.1))) + ' per m²') + '</div>';
   h += '<div class="tablewrap"><table><thead><tr><th>Materials (Decking Perth, inc GST)</th><th>Qty</th><th></th><th>Each</th><th>Cost</th></tr></thead><tbody>' +
     g.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(l.each) + '</td><td>' + cash(Math.round(l.cost * 100) / 100) + '</td></tr>').join('') +
-    '<tr><td colspan="4"><b>Materials cost</b> <span class="meta">' + cash(Math.round(g.matEx)) + ' ex GST, plus ' + R.markup + '% markup</span></td><td><b>' + cash(Math.round(g.matInc)) + '</b></td></tr></tbody></table></div>';
+    '<tr><td colspan="4"><b>Materials cost</b> <span class="meta">' + cash(Math.round(g.matEx)) + ' ex GST' + (+R.markup ? ', plus ' + R.markup + '% markup' : ', at Decking Perth list price') + '</span></td><td><b>' + cash(Math.round(g.matInc)) + '</b></td></tr></tbody></table></div>';
   h += '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Labour and other items (ex GST)</th><th>Qty</th><th></th><th>Rate</th><th>Total</th></tr></thead><tbody>' +
     (g.labour.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(l.rate) + '</td><td>' + cash(Math.round(l.total)) + '</td></tr>').join('') || '<tr><td colspan="5" class="meta">No labour rates set.</td></tr>') +
     '</tbody></table></div>';
   h += '<div class="tablewrap" style="margin-top:10px"><table><tbody>' +
-    '<tr><td>Materials with markup, ex GST</td><td>' + cash(Math.round(g.matSell)) + '</td></tr>' +
+    '<tr><td>Materials' + (+R.markup ? ' with markup' : ' at list price') + ', ex GST</td><td>' + cash(Math.round(g.matSell)) + '</td></tr>' +
     '<tr><td>Labour and items, ex GST</td><td>' + cash(Math.round(g.labEx)) + '</td></tr>' +
     '<tr><td>Subtotal ex GST</td><td>' + cash(Math.round(g.subEx)) + '</td></tr>' +
     '<tr><td>GST</td><td>' + cash(g.total - Math.round(g.subEx)) + '</td></tr>' +
