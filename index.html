@@ -389,7 +389,7 @@ function blankDesign(){
   return {id: uid(), leadId: '', name: 'New deck', created: today(), updated: today(),
     pts: [[0,0],[6000,0],[6000,4000],[0,4000]], house: [0], drawing: true, drawPts: [], tpl: {kind: 'draw', L: 6, W: 4, a: 2, b: 1.5},
     board: 'merbau140rl', dir: 'h', frame: true, fascia: 'edge', fasciaRows: 0, breaks: null, height: 400, joist: '', bearer: '', bearerPly: '', wallPlate: true, bearerPos: null,
-    steps: [], balustrade: 0, balSides: null, rdDemo: true, demo: 0, skips: 0, oil: false, extras: [], overview: '',
+    steps: [], balustrade: 0, balSides: null, rdDemo: true, demo: 0, skips: 0, oil: false, extras: [], overview: '', optOil: false, optBal: false, optSteps: false,
     kind: 'build', resto: {cond: 'light', wash: true, sand: true, punch: true, rescrew: false, replace: 0, steps: 0, rail: 0, coats: 0, oil: 'oil10'},
     act: {days: 0, crew: 2, hrs: 8, mat: 0, other: 0, notes: ''}};
 }
@@ -404,6 +404,7 @@ function normDesign(d){
   if (o.balSides != null && !Array.isArray(o.balSides)) o.balSides = null;
   o.drawing = d.drawing === true; if (!Array.isArray(o.drawPts)) o.drawPts = [];
   o.boardOpts = Array.isArray(d.boardOpts) ? d.boardOpts.filter(k => typeof k === 'string' && k) : []; o.share = d.share && typeof d.share === 'object' && d.share.id ? d.share : null;
+  o.extras = (Array.isArray(o.extras) ? o.extras : []).map(x => Object.assign({}, x, {id: x.id || uid(), opt: x.opt === true})); o.optOil = o.optOil === true; o.optBal = o.optBal === true; o.optSteps = o.optSteps === true;
   o.parentId = typeof d.parentId === 'string' ? d.parentId : ''; o.levelName = typeof d.levelName === 'string' ? d.levelName : ''; o.ox = +d.ox || 0; o.oy = +d.oy || 0;
   if (o.kind !== 'resto' && o.kind !== 'redeck') o.kind = 'build';
   ['pts','house','steps','extras'].forEach(k => { if (!Array.isArray(o[k])) o[k] = blankDesign()[k]; });
@@ -1968,13 +1969,13 @@ window.addEventListener('resize', () => { if (view === 'design' && dzLayer === '
 /* multi-level decks. Level 1 is the design itself; every other level is a design of its own with parentId pointing at
    level 1 and ox/oy (mm) placing it on level 1's plan. Each level has its own shape, height, frame, steps and balustrade.
    Name, client, job type, boards and oil are shared. Prices and materials add the levels together. */
-const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts'];
+const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts', 'optOil', 'optBal', 'optSteps'];
 function levelRoot(d){ return d && d.parentId ? (state.designs.find(x => x.id === d.parentId) || d) : d; }
 function levelsOf(d){ const r = levelRoot(d); return r ? [r].concat(state.designs.filter(x => x.parentId === r.id)) : []; }
 function levelLabel(x, i){ return x.levelName || 'Level ' + (i + 1); }
 function levelOff(x){ return x.parentId ? [+x.ox || 0, +x.oy || 0] : [0, 0]; }
 function levelPts(x){ const o = levelOff(x); return x.pts.map(p => [p[0] + o[0], p[1] + o[1]]); }
-function dzCalcAll(d){
+function dzCalcAllRaw(d){
   const L = levelsOf(d);
   if (L.length < 2) { const g = dzCalc(L[0] || d); return Object.assign({}, g, {multi: false, levels: [L[0] || d], gs: [g]}); }
   const gs = L.map(x => dzCalc(x)), RT = rates(), map = {}, lines = [], lab = [], lmap = {};
@@ -2006,6 +2007,34 @@ function levelJoins(L){
   }
   return out;
 }
+/* optional items: left out of the main price, priced on their own, ticked by the client on the online quote */
+function optionalItems(d){
+  const r = levelRoot(d), L = levelsOf(d), out = [];
+  if (r.kind === 'resto') return out;
+  if (r.optOil && L.some(x => x.oil)) out.push({key: 'oil', name: 'Oil the deck, ' + rules().coats + ' coats'});
+  if (r.optBal && L.some(x => (Array.isArray(x.balSides) && x.balSides.length) || +x.balustrade)) out.push({key: 'bal', name: 'Balustrade'});
+  if (r.optSteps && L.some(x => x.steps.length)) out.push({key: 'steps', name: 'Steps'});
+  L.forEach(x => x.extras.forEach(e => { if (e.opt && e.id) out.push({key: 'x' + e.id, name: e.desc || 'Extra item'}); }));
+  return out;
+}
+function withOptional(d, inc, fn){
+  const r = levelRoot(d), L = levelsOf(d), has = k => inc.indexOf(k) >= 0;
+  const was = L.map(x => ({oil: x.oil, balSides: x.balSides, balustrade: x.balustrade, steps: x.steps, extras: x.extras}));
+  L.forEach(x => {
+    if (r.optOil && !has('oil')) x.oil = false;
+    if (r.optBal && !has('bal')) { x.balSides = null; x.balustrade = 0; }
+    if (r.optSteps && !has('steps')) x.steps = [];
+    x.extras = x.extras.filter(e => !e.opt || has('x' + e.id));
+  });
+  try { return fn(); } finally { L.forEach((x, i) => Object.assign(x, was[i])); }
+}
+// the price of the design: optional items are only in it when asked for
+function dzCalcAll(d, inc){ return withOptional(d, inc || [], () => dzCalcAllRaw(d)); }
+function optionalNames(d){ // the balustrade and steps get their size in the name
+  const L = levelsOf(d), gs = L.map(x => dzCalc(x)), balM = Math.round(gs.reduce((s, g) => s + (g.balM || 0), 0) * 10) / 10, nSteps = L.reduce((s, x) => s + x.steps.length, 0);
+  return optionalItems(d).map(it => Object.assign({}, it, {name: it.key === 'bal' ? 'Balustrade, ' + balM + 'm' : it.key === 'steps' ? (nSteps > 1 ? nSteps + ' sets of steps' : 'Steps') : it.name}));
+}
+
 /* board options: the same deck priced in other boards, so the client can pick online */
 const QUOTE_PAGE = 'https://prontobuildingandmaintenance-create.github.io/pronto-website/quote.html';
 function boardChoices(d){
@@ -2018,26 +2047,36 @@ function withBoard(d, k, fn){
   try { return fn(); } finally { L.forEach((x, i) => { x.board = was[i]; }); }
 }
 function boardOptionPrices(d){
+  const X = optionalNames(d);
   return boardChoices(d).map(k => withBoard(d, k, () => { const A = dzCalcAll(d), ex = Math.round(A.subEx);
-    return {id: k, name: PRODUCTS[k].name, ex: ex, area: A.area, perM2: A.area > 0 ? Math.round(ex / A.area) : 0}; }));
+    const extras = X.map(it => ({key: it.key, name: it.name, ex: Math.round(dzCalcAll(d, [it.key]).subEx) - ex})).filter(e => e.ex > 0);
+    return {id: k, name: PRODUCTS[k].name, ex: ex, area: A.area, perM2: A.area > 0 ? Math.round(ex / A.area) : 0, extras: extras}; }));
 }
 function quoteText(d, A, g){
   const rt = levelRoot(d);
   return rt.overview || (A.multi ? A.levels.map((x, i) => levelLabel(x, i) + ' (' + mm(x.height) + 'mm high): ' + overviewText(x, A.gs[i])).join('\n\n') : overviewText(d, g));
 }
+function baseQuoteText(d){ return withOptional(d, [], () => quoteText(d, dzCalcAll(d), dzCalc(d))); }
+function shareable(d){ return boardChoices(d).length > 1 || optionalItems(d).length > 0; }
 function optionsTableHtml(d, forClient){
-  const P = boardOptionPrices(d); if (P.length < 2) return '';
-  const gst = n => Math.round(n * (1 + GST_RATE)), cur = levelRoot(d).board;
-  return (forClient ? '<h2>Decking options</h2><p>The price above is for ' + esc(P[0].name.replace(/, \d.*$/, '')) + '. The same deck in the other boards:</p>' : '<h3 style="margin:14px 0 6px">Board options for the client</h3>') +
+  const P = boardOptionPrices(d), gst = n => Math.round(n * (1 + GST_RATE)), cur = levelRoot(d).board; let h = '';
+  if (P.length > 1) h += (forClient ? '<h2>Decking options</h2><p>The price above is for ' + esc(P[0].name.replace(/, \d.*$/, '')) + '. The same deck in the other boards:</p>' : '<h3 style="margin:14px 0 6px">Board options for the client</h3>') +
     '<div class="tablewrap"><table><thead><tr><th>Boards</th><th>Ex GST</th><th>Per m² ex GST</th><th>Inc GST</th></tr></thead><tbody>' +
     P.map(p => '<tr><td>' + (p.id === cur ? '<b>' + esc(p.name) + '</b>' + (forClient ? '' : ' <span class="meta">(main price)</span>') : esc(p.name)) + '</td><td>' + cash(p.ex) + '</td><td>' + cash(p.perM2) + '</td><td>' + cash(gst(p.ex)) + '</td></tr>').join('') + '</tbody></table></div>';
+  const X = P[0] ? P[0].extras : [];
+  if (X.length) h += (forClient ? '<h2>Optional extras</h2><p>Not included in the price above. Add any of these:</p>' : '<h3 style="margin:14px 0 6px">Optional extras <span class="meta">(not in the price above)</span></h3>') +
+    '<div class="tablewrap"><table><thead><tr><th>Item</th><th>Ex GST</th><th>Inc GST</th></tr></thead><tbody>' +
+    X.map(e => '<tr><td>' + esc(e.name) + '</td><td>+ ' + cash(e.ex) + '</td><td>+ ' + cash(gst(e.ex)) + '</td></tr>').join('') + '</tbody></table></div>' +
+    (P.length > 1 && P.some(p => p.extras.length !== X.length || p.extras.some((e, i) => !X[i] || X[i].ex !== e.ex)) ? '<p class="meta">Extras priced for ' + esc(P[0].name.replace(/, \d.*$/, '')) + '. They can differ a little with other boards' + (X.some(e => e.key === 'oil') ? ', and oiling is for timber boards only' : '') + '.</p>' : '');
+  return h;
 }
 async function createShare(d){
   const r = levelRoot(d), l = r.leadId ? find(r.leadId) : null, B = state.settings.biz || {};
-  const A0 = dzCalcAll(r), g0 = dzCalc(r);
-  const options = boardChoices(r).map(k => withBoard(r, k, () => {
-    const A = dzCalcAll(r), g = dzCalc(r);
-    return {id: k, name: PRODUCTS[k].name.replace(/, \d.*$/, ''), full: PRODUCTS[k].name, ex: Math.round(A.subEx), area: Math.round(A.area * 10) / 10, text: quoteText(r, A, g), img: dz3Image(r, g, 'finished', 1200, 675)};
+  const A0 = dzCalcAll(r), g0 = dzCalc(r), P = boardOptionPrices(r);
+  const options = P.map(p => withBoard(r, p.id, () => {
+    const g = dzCalc(r);
+    return {id: p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
+      extras: p.extras.map(e => ({key: e.key, name: e.name, ex: e.ex})), img: dz3Image(r, g, 'finished', 1200, 675)};
   }));
   const data = {v: 1, title: r.name, created: today(), gst: GST_RATE, deposit: 0.5,
     biz: {name: B.legal || state.settings.business || '', abn: B.abn || '', phone: B.phone || '', email: B.email || '', terms: B.terms || '', bank: B.bank || ''},
@@ -2049,8 +2088,8 @@ async function createShare(d){
   const rows = await sbFetch('/rest/v1/shared_quotes?select=id', {method: 'POST', body: {design_id: r.id, lead_id: r.leadId || null, expires_at: exp.toISOString(), data: data}, headers: {Prefer: 'return=representation'}}, token);
   const id = rows && rows[0] && rows[0].id; if (!id) throw new Error('No link came back');
   snap();
-  r.share = {id: id, at: today(), exp: exp.toISOString().slice(0, 10), opts: options.map(o => ({id: o.id, name: o.name, ex: o.ex}))};
-  if (l) logIt(l, 'Online quote link made: ' + options.map(o => o.name + ' ' + money(Math.round(o.ex * (1 + GST_RATE)))).join(', ') + ' inc GST', false);
+  r.share = {id: id, at: today(), exp: exp.toISOString().slice(0, 10), opts: options.map(o => ({id: o.id, name: o.name, ex: o.ex})), extras: (options[0] ? options[0].extras : []).map(e => ({name: e.name, ex: e.ex}))};
+  if (l) logIt(l, 'Online quote link made: ' + options.map(o => o.name + ' ' + money(Math.round(o.ex * (1 + GST_RATE)))).join(', ') + ' inc GST' + (r.share.extras.length ? ', optional ' + r.share.extras.map(e => e.name).join(', ') : ''), false);
   touch(r);
   return r.share;
 }
@@ -2058,37 +2097,55 @@ function shareLink(s){ return QUOTE_PAGE + '?q=' + s.id; }
 function shareModal(d){
   const r = levelRoot(d), s = r.share, l = r.leadId ? find(r.leadId) : null, live = s && s.exp >= today();
   if (!s || !live) {
-    openModal(head('Online quote for the client') + '<p>The client gets a private link to a page on your website. They can pick between ' + (boardChoices(r).length > 1 ? 'the ' + boardChoices(r).length + ' board options' : 'board options (add them under Decking first)') + ', see the price change, and press Accept. Their choice comes back to this board.</p>' +
+    const nB = boardChoices(r).length, nX = optionalItems(r).length;
+    openModal(head('Online quote for the client') + '<p>The client gets a private link to a page on your website. ' +
+      (nB > 1 || nX ? 'They can ' + [nB > 1 ? 'pick between the ' + nB + ' board options' : '', nX ? 'tick ' + (nX > 1 ? 'the ' + nX + ' optional extras' : 'the optional extra') : ''].filter(Boolean).join(' and ') + ', see the price change, and press Accept.' : 'They see the price and can press Accept. To let them choose, add other boards under Decking, or tick Optional on oiling, balustrade, steps or other items.') +
+      ' Their choice comes back to this board.</p>' +
       '<p class="meta">Prices are locked in today and the link works for 30 days.' + (s ? ' The last link ran out on ' + esc(s.exp) + '.' : '') + '</p>' +
       '<div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><span class="spacer"></span><button type="button" class="btn primary" data-act="dzShareNew">Make the link</button></div>');
     return;
   }
-  const B = state.settings.biz || {}, link = shareLink(s);
-  const msg = 'Hi ' + (l ? first(l) : 'there') + ', here is your deck quote from ' + (B.legal || state.settings.business || 'us') + '. You can choose your decking boards, see the price, and accept it online: ' + link;
+  const B = state.settings.biz || {}, link = shareLink(s), nB = s.opts.length, nX = (s.extras || []).length;
+  const msg = 'Hi ' + (l ? first(l) : 'there') + ', here is your deck quote from ' + (B.legal || state.settings.business || 'us') + '. ' +
+    (nB > 1 || nX ? 'You can choose your ' + [nB > 1 ? 'decking boards' : '', nX ? 'extras' : ''].filter(Boolean).join(' and ') + ', see the price, and accept it online: ' : 'You can see it and accept it online: ') + link;
   const sms = 'sms:' + (l && l.phone ? l.phone.replace(/\s+/g, '') : '') + '?&body=' + encodeURIComponent(msg);
   const mail = 'mailto:' + (l && l.email ? l.email : '') + '?subject=' + encodeURIComponent('Your deck quote') + '&body=' + encodeURIComponent(msg);
-  openModal(head('Online quote for the client') + '' +
+  openModal(head('Online quote for the client') +
     (s.accepted ? '<p class="warnline" style="background:#e7f4ea;color:#1c5a2e">Accepted on ' + esc(s.accepted.at) + ': ' + esc(s.accepted.name) + '.</p>' : '') +
-    '<p>Made on ' + esc(s.at) + ', works until ' + esc(s.exp) + '. Options: ' + s.opts.map(o => esc(o.name) + ' ' + cash(Math.round(o.ex * (1 + GST_RATE)))).join(', ') + ' inc GST.</p>' +
+    '<p>Made on ' + esc(s.at) + ', works until ' + esc(s.exp) + '. Boards: ' + s.opts.map(o => esc(o.name) + ' ' + cash(Math.round(o.ex * (1 + GST_RATE)))).join(', ') + ' inc GST.' +
+      (nX ? ' Optional extras: ' + s.extras.map(e => esc(e.name) + ' + ' + cash(Math.round(e.ex * (1 + GST_RATE)))).join(', ') + '.' : '') + '</p>' +
     '<label>Link<input type="text" readonly value="' + esc(link) + '" id="dzShareLink"></label>' +
     '<div class="actions" style="flex-wrap:wrap"><button type="button" class="btn primary" data-act="dzShareCopy">Copy link</button><a class="btn" href="' + esc(sms) + '">Text it</a><a class="btn" href="' + esc(mail) + '">Email it</a><a class="btn" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a></div>' +
     '<p class="meta" style="margin-top:10px">Changed the design or the prices? Make a new link and send that one instead. The old link keeps its old prices.</p>' +
     '<div class="foot"><button type="button" class="btn" data-act="close">Close</button><span class="spacer"></span><button type="button" class="btn" data-act="dzShareNew">Make a new link</button></div>');
 }
-/* an accepted online quote comes back on sync: switch the design to their boards and note it on the lead */
+/* an accepted online quote comes back on sync: switch the design to their boards and extras, and note it on the lead */
+function applyChoice(r, boardId, keys){
+  const has = k => keys.indexOf(k) >= 0;
+  levelsOf(r).forEach(x => {
+    if (PRODUCTS[boardId]) x.board = boardId;
+    if (x.optOil && !has('oil')) x.oil = false;
+    if (x.optBal && !has('bal')) { x.balSides = null; x.balustrade = 0; }
+    if (x.optSteps && !has('steps')) x.steps = [];
+    x.extras = x.extras.filter(e => !e.opt || has('x' + e.id)); x.extras.forEach(e => { e.opt = false; });
+    x.optOil = x.optBal = x.optSteps = false; x.updated = today();
+  });
+}
 async function pullAccepted(token){
   if (editing()) return;
   const rows = await sbFetch('/rest/v1/shared_quotes?select=id,design_id,lead_id,choice,accepted_at,opts:data->options&accepted_at=not.is.null&applied_at=is.null', null, token);
   if (!rows || !rows.length) return;
   const done = [];
   rows.forEach(row => {
-    const pick = row.choice && row.choice.option, o = (row.opts || []).find(x => x.id === pick); done.push(row.id); if (!o) return;
-    const inc = Math.round(o.ex * (1 + GST_RATE)), who = row.choice.name ? ' (accepted by ' + row.choice.name + ')' : '';
+    const ch = row.choice || {}, o = (row.opts || []).find(x => x.id === ch.option); done.push(row.id); if (!o) return;
+    const X = (o.extras || []).filter(e => (ch.extras || []).indexOf(e.key) >= 0);
+    const inc = Math.round((o.ex + X.reduce((s, e) => s + e.ex, 0)) * (1 + GST_RATE)), who = ch.name ? ' (accepted by ' + ch.name + ')' : '';
+    const what = o.name + (X.length ? ' with ' + X.map(e => e.name).join(', ') : '') + ((o.extras || []).length && !X.length ? ', no extras' : '');
     const d = state.designs.find(x => x.id === row.design_id);
-    if (d) { const r = levelRoot(d); if (PRODUCTS[o.id]) levelsOf(r).forEach(x => { x.board = o.id; }); if (r.share && r.share.id === row.id) r.share.accepted = {at: String(row.accepted_at).slice(0, 10), name: o.name}; r.updated = today(); }
+    if (d) { const r = levelRoot(d); snap(); applyChoice(r, o.id, X.map(e => e.key)); if (r.share && r.share.id === row.id) r.share.accepted = {at: String(row.accepted_at).slice(0, 10), name: what}; }
     const l = row.lead_id ? find(row.lead_id) : null;
-    if (l) { l.quoteAmount = inc; logIt(l, 'Client accepted the online quote: ' + o.name + ', ' + money(inc) + ' inc GST' + who, false); }
-    toast((l ? first(l) : 'A client') + ' accepted the online quote: ' + o.name + ', ' + money(inc) + ' inc GST.');
+    if (l) { l.quoteAmount = inc; logIt(l, 'Client accepted the online quote: ' + what + ', ' + money(inc) + ' inc GST' + who, false); }
+    toast((l ? first(l) : 'A client') + ' accepted the online quote: ' + what + ', ' + money(inc) + ' inc GST.');
   });
   save(); render();
   await sbFetch('/rest/v1/shared_quotes?id=in.(' + done.join(',') + ')', {method: 'PATCH', body: {applied_at: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}, token);
@@ -2282,7 +2339,7 @@ function renderDesign(){
       f('Fascia', '<select data-dz="fascia">' + opt(d.fascia, FASCIAS) + '</select>') +
       (d.fascia === 'edge' ? f('Fascia rows high', '<select data-dz="fasciaRows">' + opt(String(d.fasciaRows || 0), [['0','Auto from deck height'],['1','1 board'],['2','2 boards'],['3','3 boards'],['4','4 boards']]) + '</select>') : '') + '</div>' +
       '<div class="checks"><label><input type="checkbox" data-dz="frame"' + (d.frame ? ' checked' : '') + '> Picture frame border</label>' +
-      '<label><input type="checkbox" data-dz="oil"' + (d.oil ? ' checked' : '') + '> Oil it (timber only)</label></div>' +
+      '<label><input type="checkbox" data-dz="oil"' + (d.oil ? ' checked' : '') + '> Oil it (timber only)</label>' + (d.oil ? '<label><input type="checkbox" data-dz="optOil"' + (d.optOil ? ' checked' : '') + '> Oiling is optional for the client</label>' : '') + '</div>' +
       '<div id="dzBrk">' + breakPanel(d, dzCalc(d)) + '</div></section>' +
     (redeck ? '<section class="panel"><h2>Re-deck</h2><p class="sub">New boards on the existing frame. The frame, footings and steps stay as they are.</p>' +
       '<div class="checks"><label><input type="checkbox" data-dz="rdDemo"' + (d.rdDemo !== false ? ' checked' : '') + '> Remove and dispose of the old decking boards</label></div>' +
@@ -2298,15 +2355,15 @@ function renderDesign(){
         f('From the corner (mm)', '<input type="number" data-dzstep="' + i + ':at" value="' + (s.at != null && s.at !== '' ? s.at : '') + '" step="10" min="0" placeholder="Centred">') +
         f('On which side', '<select data-dzstep="' + i + ':e">' + (() => { const sp = stepPlaces(d)[i], cur = sp ? sp.edge : -1; return dzEdges(d).filter(e => !e.house).map(e => '<option value="' + e.i + '"' + (e.i === cur ? ' selected' : '') + '>' + esc(e.label) + '</option>').join(''); })() + '</select>') +
         '<button type="button" class="btn small danger" data-act="dzDelStep" data-i="' + i + '">Remove</button></div>').join('') +
-      '<button type="button" class="btn small" data-act="dzAddStep">+ Add steps</button>' +
+      '<button type="button" class="btn small" data-act="dzAddStep">+ Add steps</button>' + (d.steps.length ? '<div class="checks"><label><input type="checkbox" data-dz="optSteps"' + (d.optSteps ? ' checked' : '') + '> Steps are optional for the client</label></div>' : '') +
       (() => { const picked = Array.isArray(d.balSides) && d.balSides.length, BR = balRuns(d);
         return '<h3 style="margin:14px 0 4px">Balustrade</h3><p class="sub" style="margin:0 0 6px">Tick the sides it goes on. Openings are left for steps. Posts no more than ' + mm(+rules().balPost || 1500) + ' apart.</p><div class="edges">' +
           dzEdges(d).filter(e => !e.house).map(e => '<label class="chip' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzbal="' + e.i + '"' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' checked' : '') + '> Side ' + (e.i + 1) + ': ' + esc(e.label) + '</label>').join('') + '</div>' +
-          (picked ? '<p class="sub" style="margin:6px 0 0"><b>' + (Math.round(BR.total / 100) / 10) + 'm</b> of balustrade, ' + BR.postCount + ' posts (corner posts shared).</p>' : ''); })() +
+          (picked ? '<p class="sub" style="margin:6px 0 0"><b>' + (Math.round(BR.total / 100) / 10) + 'm</b> of balustrade, ' + BR.postCount + ' posts (corner posts shared).</p>' : '') + (picked || +d.balustrade ? '<div class="checks"><label><input type="checkbox" data-dz="optBal"' + (d.optBal ? ' checked' : '') + '> Balustrade is optional for the client</label></div>' : ''); })() +
       '<div class="grid3" style="margin-top:12px">' + (Array.isArray(d.balSides) && d.balSides.length ? '' : f('Or balustrade metres (placed for you)', num('balustrade', d.balustrade, 0.1))) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>')) +
-    '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced ex GST.</p>' +
+    '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced ex GST. Tick Optional to let the client choose it on the online quote.</p>' +
       d.extras.map((x, i) => '<div class="grid3 rowin">' + f('What', '<input data-dzextra="' + i + ':desc" value="' + esc(x.desc) + '">') + f('Qty', '<input type="number" data-dzextra="' + i + ':qty" value="' + (x.qty || '') + '" step="any">') +
-        f('Price each ($)', '<input type="number" data-dzextra="' + i + ':price" value="' + (x.price || '') + '" step="any">') + '<button type="button" class="btn small danger" data-act="dzDelExtra" data-i="' + i + '">Remove</button></div>').join('') +
+        f('Price each ($)', '<input type="number" data-dzextra="' + i + ':price" value="' + (x.price || '') + '" step="any">') + '<label class="chk" style="align-self:end"><input type="checkbox" data-dzextra="' + i + ':opt"' + (x.opt ? ' checked' : '') + '> Optional</label>' + '<button type="button" class="btn small danger" data-act="dzDelExtra" data-i="' + i + '">Remove</button></div>').join('') +
       '<button type="button" class="btn small" data-act="dzAddExtra">+ Add an item</button></section>' +
     '<section class="panel"><h2>Job actuals</h2><p class="sub">Fill this in when the job is done. The quoted against actual comparison shows under the price below.</p>' +
       '<div class="grid3">' + f('Days on site', num('act.days', d.act.days, 0.5)) + f('People on site', num('act.crew', d.act.crew, 1)) + f('Hours a day', num('act.hrs', d.act.hrs, 0.5)) + '</div>' +
@@ -2440,8 +2497,8 @@ function dzRefresh(){
   else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape', drag: dzLayer === 'frame'});
   const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === 'setout' ? 'Red lines are string lines through each row of stirrups. Spacings are to stirrup centres.' : dzLayer === 'steps' ? 'Side view of each set of steps: every rise and going, the stringers and a check against the building code.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
   const q = $('#dzQty'); if (q) { const A = dzCalcAll(d);
-    q.innerHTML = dzQty(d, A.multi ? Object.assign({}, g, {lines: A.lines, labour: A.labour, matInc: A.matInc, matEx: A.matEx, matSell: A.matSell, labEx: A.labEx, subEx: A.subEx, total: A.total, warn: A.warn, area: A.area,
-      multiNote: 'Price, materials and labour are for all ' + A.levels.length + ' levels (' + m2(A.area) + ' m²). Joists, bearers, footings and the cutting list are for ' + levelLabel(d, A.levels.indexOf(d)) + '.'}) : g); }
+    q.innerHTML = dzQty(d, (A.multi || optionalItems(d).length) ? Object.assign({}, g, {lines: A.lines, labour: A.labour, matInc: A.matInc, matEx: A.matEx, matSell: A.matSell, labEx: A.labEx, subEx: A.subEx, total: A.total, warn: A.warn, area: A.area,
+      multiNote: !A.multi ? '' : 'Price, materials and labour are for all ' + A.levels.length + ' levels (' + m2(A.area) + ' m²). Joists, bearers, footings and the cutting list are for ' + levelLabel(d, A.levels.indexOf(d)) + '.'}) : g); }
   const ae = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
   const bk = $('#dzBrk'); if (bk && ae.dzbreak == null) bk.innerHTML = breakPanel(d, g);
   const br = $('#dzBear'); if (br && ae.dzbear == null) br.innerHTML = bearPanel(d, g);
@@ -2564,7 +2621,7 @@ function dzPrint(kind, dIn, sink){
       (A.multi ? '<p class="meta">All ' + A.levels.length + ' levels together.</p>' : '') + '<p><b>Total ' + cash(Math.round(A.matEx)) + ' ex GST</b> (' + cash(Math.round(A.matInc)) + ' inc GST) <span class="meta">at Decking Perth online prices, ' + PRICE_DATE + '</span></p></div>');
   }
   if (kind === 'client') {
-    const text = quoteText(d, A, g), ex = Math.round(A.subEx), dep = Math.round(ex / 2), gst = r => Math.round(r * (1 + GST_RATE));
+    const text = baseQuoteText(d), ex = Math.round(A.subEx), dep = Math.round(ex / 2), gst = r => Math.round(r * (1 + GST_RATE));
     openSheet('Quote: ' + d.name, '<div class="page">' + sheetHead('Quote', d) +
       (l ? '<p><b>Prepared for</b> ' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') + (l.email ? ' · ' + esc(l.email) : '') + '</p>' : '') +
       '<h2>Project overview</h2><p class="pre">' + esc(text) + '</p>' +
@@ -2633,7 +2690,7 @@ function dzSet(d, key, val){
   if (key === 'name') return;
   if (key === 'kind') { if (val !== 'build' && (dzLayer === 'frame' || dzLayer === 'setout')) dzLayer = 'boards'; if (val === 'redeck' && !d.skips) d.skips = 1; renderMain(); return; }
   if (key === 'dir') { d.breaks = null; d.bearerPos = null; renderMain(); return; }
-  if (key === 'fascia') { renderMain(); return; }
+  if (key === 'fascia' || key === 'oil' || key === 'balustrade') { renderMain(); return; }
   if (key === 'leadId') { renderMain(); return; }
   dzRefresh();
 }
@@ -3794,7 +3851,7 @@ document.addEventListener('click', e => {
       if (a === 'dzDelCorner' && dzSel >= 0 && d.pts.length > 3) { const j = dzSel; d.pts.splice(j, 1); d.house = d.house.filter(h => h !== j).map(h => h > j ? h - 1 : h); if (d.balSides) { d.balSides = d.balSides.filter(h => h !== j).map(h => h > j ? h - 1 : h); if (!d.balSides.length) d.balSides = null; } d.tpl.kind = 'custom'; dzSel = -1; }
       if (a === 'dzAddStep') d.steps.push({w: 1800, n: 1});
       if (a === 'dzDelStep') d.steps.splice(+b.dataset.i, 1);
-      if (a === 'dzAddExtra') d.extras.push({desc: '', qty: 1, price: 0});
+      if (a === 'dzAddExtra') d.extras.push({id: uid(), desc: '', qty: 1, price: 0, opt: false});
       if (a === 'dzDelExtra') d.extras.splice(+b.dataset.i, 1);
       if (a === 'dzDup') { const r = levelRoot(d), kids = levelsOf(d).slice(1), c = clone(r); c.id = uid(); c.name = r.name + ' (copy)'; c.created = c.updated = today(); state.designs.push(c);
         kids.forEach(k => { const ck = clone(k); ck.id = uid(); ck.parentId = c.id; ck.name = c.name; ck.created = ck.updated = today(); state.designs.push(ck); });
@@ -3858,7 +3915,7 @@ document.addEventListener('change', e => {
     if (el.dataset.dzbal != null) { const i = +el.dataset.dzbal; d.balSides = (d.balSides || []).filter(h => h !== i); if (el.checked) d.balSides.push(i); if (!d.balSides.length) d.balSides = null; touch(d); renderMain(); return; }
     if (el.dataset.dzhouse != null) { const i = +el.dataset.dzhouse; d.house = d.house.filter(h => h !== i); if (el.checked) d.house.push(i); el.closest('label').classList.toggle('on', el.checked); }
     if (el.dataset.dzstep) { const p = el.dataset.dzstep.split(':'); d.steps[+p[0]][p[1]] = p[1] === 'at' && el.value === '' ? null : +el.value || 0; }
-    if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : +el.value || 0; }
+    if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : p[1] === 'opt' ? el.checked : +el.value || 0; }
     touch(d); dzRefresh(); return;
   }
   if (el.dataset.bizqr !== undefined) {
