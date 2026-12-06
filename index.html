@@ -186,6 +186,22 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
 .ev{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--accent);background:var(--accent-soft);color:#14482f;border-radius:4px;padding:2px 6px;margin:0 0 3px;font:inherit;font-size:12.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .ev:hover{filter:brightness(.96)}
 .ev.other{border-left-color:var(--blue);background:var(--blue-soft);color:#173f6e}
+.ev.task{border-left-color:#7a5cc2;background:#f1ecfb;color:#3d2a73}
+.micfab{position:fixed;right:18px;bottom:18px;width:64px;height:64px;border-radius:50%;border:0;background:#c0392b;color:#fff;box-shadow:0 6px 18px rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:40}
+.micfab:active{transform:scale(.95)}
+body.noscroll .micfab{display:none}
+.voicebox{text-align:center;padding:10px 4px}
+.micbig{width:96px;height:96px;border-radius:50%;margin:6px auto 14px;background:#c0392b;color:#fff;display:flex;align-items:center;justify-content:center}
+.micbig svg{width:46px;height:46px}
+.micbig.live{animation:micpulse 1.3s ease-in-out infinite}
+@keyframes micpulse{0%{box-shadow:0 0 0 0 rgba(192,57,43,.5)}70%{box-shadow:0 0 0 22px rgba(192,57,43,0)}100%{box-shadow:0 0 0 0 rgba(192,57,43,0)}}
+.vtext{font-size:20px;min-height:56px;line-height:1.35;margin:0 0 10px}
+.quickadd{display:flex;gap:8px;margin:0 0 14px}.quickadd input{flex:1;margin:0}
+.li.task .check.small{width:28px;height:28px;flex:none}
+.check.on{background:var(--accent);border-color:var(--accent);color:#fff}.check.on svg{opacity:1}
+.li.task.done .name{text-decoration:line-through;color:var(--muted)}
+.when.late{color:#b3261e;font-weight:700}
+.btn svg{vertical-align:-4px}
 .ev.visit{border-left-color:#e2a33a;background:var(--amber-soft);color:#6b4100}
 .ev.start{background:#fff;box-shadow:inset 0 0 0 1px #9ccbb2}
 .ev .t{font-weight:700;margin-right:4px}
@@ -258,6 +274,7 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
   <div class="brand"><strong id="bizName">Quote Board</strong><span id="todayLabel"></span><span><button type="button" class="linkbtn" id="syncState" data-act="account" role="status">Sign in to sync</button></span></div>
   <nav class="tabs" aria-label="Views">
     <button type="button" data-view="today">Today<span class="pill" id="dueCount" hidden></span></button>
+    <button type="button" data-view="tasks">Tasks<span class="pill" id="taskCount" hidden></span></button>
     <button type="button" data-view="calendar">Calendar</button>
     <button type="button" data-view="designs">Designs</button>
     <button type="button" data-view="pipeline">Pipeline</button>
@@ -270,6 +287,7 @@ td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:i
 <main id="main"></main>
 <div class="modal" id="modal" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <div class="toast" id="toast" hidden role="status"></div>
+<button type="button" class="micfab no-print" data-act="voice" aria-label="Record a voice note" title="Record a voice note"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg></button>
 
 <script>
 (function(){
@@ -349,9 +367,12 @@ function freshSettings(over){
 }
 /* calendar entries: a job (or anything else) booked onto one day or a run of days */
 function normEvent(e){ return Object.assign({id: uid(), date: today(), end: '', time: '', leadId: '', title: '', note: ''}, e); }
+/* tasks and voice notes: kind is task, reminder or measure */
+function normTask(t){ return Object.assign({id: uid(), created: '', date: today(), time: '', text: '', kind: 'task', done: false, doneDate: '', leadId: '', heard: '', audio: ''}, t); }
 function board(d){
   d = d || {};
   return {leads: (Array.isArray(d.leads) ? d.leads : []).map(normalise), events: (Array.isArray(d.events) ? d.events : []).map(normEvent),
+    tasks: (Array.isArray(d.tasks) ? d.tasks : []).map(normTask),
     designs: (Array.isArray(d.designs) ? d.designs : []).map(normDesign), settings: freshSettings(d.settings)};
 }
 /* deck designs: the shape is a list of corner points in mm, x to the right and y down the page */
@@ -459,11 +480,12 @@ function renderHeader(){
   $('#bizName').textContent = S.business ? S.business + ' Quote Board' : 'Quote Board';
   const n = state.leads.filter(isDue).length;
   const p = $('#dueCount'); p.textContent = n; p.hidden = !n;
+  const tn = openTasks().length, tp = $('#taskCount'); tp.textContent = tn; tp.hidden = !tn;
   document.title = (n ? '(' + n + ') ' : '') + (S.business ? S.business + ' ' : '') + 'Quote Board';
   document.querySelectorAll('nav.tabs [data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === (view === 'design' || view === 'prices' ? 'designs' : view)));
 }
 function renderMain(){
-  const fn = {today:renderToday, calendar:renderCalendar, designs:renderDesigns, design:renderDesign, prices:renderPrices, pipeline:renderPipeline, jobs:renderJobs, all:renderAll, settings:renderSettings}[view];
+  const fn = {today:renderToday, tasks:renderTasks, calendar:renderCalendar, designs:renderDesigns, design:renderDesign, prices:renderPrices, pipeline:renderPipeline, jobs:renderJobs, all:renderAll, settings:renderSettings}[view];
   $('#main').innerHTML = fn();
   if (view === 'pipeline') bindDnD();
   if (view === 'design') dzRefresh();
@@ -577,7 +599,13 @@ function renderToday(){
   if (due.length && (!S.me || !S.business)) {
     h += '<p class="hint no-print">Put your name and business name in <button type="button" class="linkbtn" data-view="settings">Settings</button> so the texts below read right.</p>';
   }
-  const onToday = calItems(t, t)[t] || [];
+  const myTasks = openTasks();
+  if (myTasks.length) {
+    h += section('Your tasks and reminders', myTasks.length, 'From your voice notes. Tick them off as you go.',
+      '<div class="list">' + myTasks.map(x => taskRow(x).replace('<span class="when">', x.date < t ? '<span class="when late">' + esc(nice(x.date)) + ' ' : '<span class="when">')).join('') + '</div>' +
+      '<p class="sub" style="margin-top:8px"><button type="button" class="linkbtn" data-view="tasks">All tasks</button></p>', '');
+  }
+  const onToday = (calItems(t, t)[t] || []).filter(it => it.kind !== 'task');
   if (onToday.length) {
     h += section('On the calendar today', onToday.length, '', dayList(onToday) +
       '<p class="sub" style="margin-top:8px"><button type="button" class="linkbtn" data-view="calendar">Open the calendar</button></p>', '');
@@ -624,26 +652,31 @@ function calItems(from, to){
     if (l.stage === 'won' && !l.job.done && l.job.startDate && !hasDays[l.id] && l.job.startDate >= from && l.job.startDate <= to) put(l.job.startDate, {kind: 'start', l: l});
     if (l.stage === 'new' && l.siteVisit && l.siteVisit >= from && l.siteVisit <= to) put(l.siteVisit, {kind: 'visit', l: l});
   });
-  const tm = it => (it.kind === 'ev' ? it.e.time : '') || '';
+  state.tasks.forEach(x => { if (x.kind === 'reminder' && !x.done && x.date >= from && x.date <= to) put(x.date, {kind: 'task', x: x}); });
+  const tm = it => (it.kind === 'ev' ? it.e.time : it.kind === 'task' ? it.x.time : '') || '';
   Object.keys(map).forEach(d => map[d].sort((a, b) => tm(a).localeCompare(tm(b))));
   return map;
 }
 function itemLabel(it, short){
+  if (it.kind === 'task') return it.x.text;
   if (it.kind === 'visit') return 'Site visit: ' + it.l.name;
   if (it.kind === 'start') return 'Starts: ' + it.l.name;
   const e = it.e, l = e.leadId ? find(e.leadId) : null;
   return (l ? l.name + (e.title ? ': ' + e.title : '') : e.title || 'Booked') + (!short && it.of > 1 ? ' (day ' + it.n + ' of ' + it.of + ')' : '');
 }
 function itemAttrs(it){
+  if (it.kind === 'task') return 'data-act="taskEdit" data-task="' + esc(it.x.id) + '"';
   return it.kind === 'ev' ? 'data-act="calEdit" data-ev="' + esc(it.e.id) + '"' : 'data-act="open" data-id="' + it.l.id + '"';
 }
 function chip(it, short){
   const cls = it.kind === 'ev' ? (it.e.leadId ? '' : ' other') : ' ' + it.kind;
-  const t = it.kind === 'ev' && it.e.time ? '<span class="t">' + hm(it.e.time) + '</span>' : '';
+  const tt = it.kind === 'ev' ? it.e.time : it.kind === 'task' ? it.x.time : '';
+  const t = tt ? '<span class="t">' + hm(tt) + '</span>' : '';
   return '<button type="button" class="ev' + cls + '" ' + itemAttrs(it) + ' title="' + esc(itemLabel(it)) + '">' + t + esc(itemLabel(it, short)) + '</button>';
 }
 function dayList(items){
   return '<div class="list">' + items.map(it => {
+    if (it.kind === 'task') { const tl = it.x.leadId ? find(it.x.leadId) : null; return '<div class="li"><span class="when">' + (it.x.time ? hm(it.x.time) : 'Reminder') + '</span><span class="name" ' + itemAttrs(it) + '>' + esc(it.x.text) + '</span><span class="meta">Reminder' + (tl ? ' · ' + esc(tl.name) + (tl.phone ? ' · ' + tel(tl.phone) : '') : '') + '</span></div>'; }
     const l = it.kind === 'ev' ? (it.e.leadId ? find(it.e.leadId) : null) : it.l;
     const when = it.kind === 'visit' ? 'Site visit' : it.kind === 'start' ? 'Job starts' : it.e.time ? hm(it.e.time) : 'All day';
     const meta = [l && l.suburb ? esc(l.suburb) : '', l && l.phone ? tel(l.phone) : '', it.kind === 'ev' && it.e.note ? esc(it.e.note) : ''].filter(Boolean);
@@ -1820,6 +1853,232 @@ function dzSet(d, key, val){
   dzRefresh();
 }
 
+/* ---------- voice notes and tasks ----------
+   Speech is turned into text by the browser. "Remind me..." or anything with a time becomes a reminder
+   (shows on the calendar and pops up when due). Everything else lands in that day's task list. */
+const NUMWORDS = {one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12};
+const DAYNAMES = ['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+function nowHM(){ const n = new Date(); return String(n.getHours()).padStart(2, '0') + ':' + String(n.getMinutes()).padStart(2, '0'); }
+function parseVoice(raw){
+  let s = ' ' + String(raw || '').trim().replace(/\s+/g, ' ') + ' ';
+  const t = today();
+  const remind = /^\s*(please\s+)?(remind me|reminder|don'?t (let me )?forget|i need to remember)\b/i.test(s);
+  s = s.replace(/^\s*(please\s+)?(remind me( to| about)?|reminder( to)?|don'?t (let me )?forget( to)?|i need to remember( to)?)\s*/i, ' ');
+  // number words next to time words become digits
+  s = s.replace(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?=\s*(o'?clock|a\.?\s?m\b|p\.?\s?m\b|thirty|fifteen|forty[- ]five))/gi, w => NUMWORDS[w.toLowerCase()]);
+  s = s.replace(/\b(at|by|past|to|around)\s+(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/gi, (m, p, w) => p + ' ' + NUMWORDS[w.toLowerCase()]);
+  // day
+  let date = t, dayHit = false, period = '';
+  const dm = s.match(/\b(today|tonight|this (morning|afternoon|arvo|evening)|tomorrow( morning| afternoon| arvo| night)?|(?:on |next |this )?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)( morning| afternoon| arvo)?)\b/i);
+  if (dm) {
+    const w = dm[0].toLowerCase(); dayHit = true;
+    if (/tomorrow/.test(w)) date = addDays(t, 1);
+    const dn = DAYNAMES.findIndex(n => w.indexOf(n) >= 0);
+    if (dn >= 0) { let k = (dn - parse(t).getDay() + 7) % 7; if (k === 0 && /next/.test(w)) k = 7; date = addDays(t, k); }
+    if (/morning/.test(w)) period = 'am'; else if (/afternoon|arvo|evening|tonight|night/.test(w)) period = 'pm';
+    s = s.replace(dm[0], ' ');
+  }
+  // time
+  let time = '', m;
+  if ((m = s.match(/\b(?:at|by|around|about|@)?\s*(noon|midday|lunch ?time)\b/i))) { time = '12:00'; s = s.replace(m[0], ' '); }
+  else if ((m = s.match(/\b(?:at|by|around|about)?\s*(half|quarter) (past|to) (\d{1,2})\b\s*(a\.?\s?m\.?|p\.?\s?m\.?)?/i))) {
+    let h = +m[3], mi = m[1].toLowerCase() === 'half' ? 30 : 15; if (m[2].toLowerCase() === 'to') { h -= 1; mi = 60 - mi; if (m[1].toLowerCase() === 'half') mi = 30; }
+    time = fixHour(h, mi, (m[4] || '').toLowerCase().charAt(0) === 'a' ? 'am' : (m[4] || '').toLowerCase().charAt(0) === 'p' ? 'pm' : period); s = s.replace(m[0], ' ');
+  } else if ((m = s.match(/(?<![\d.])\b(?:at|by|around|about|@)?\s*(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)(?=\W|$)/i))) {
+    time = fixHour(+m[1], +(m[2] || 0), m[3].toLowerCase().charAt(0) === 'a' ? 'am' : 'pm'); s = s.replace(m[0], ' ');
+  } else if ((m = s.match(/\b(?:at|around)\s+(\d{1,2})(?:[:.](\d{2}))?(?:\s*o'?clock)?(?![.:,]?\d)(?=\W|$)/i)) || (m = s.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*o'?clock\b/i))) {
+    const h = +m[1]; if (h <= 23) { time = h > 12 ? String(h).padStart(2, '0') + ':' + String(+(m[2] || 0)).padStart(2, '0') : fixHour(h, +(m[2] || 0), period); s = s.replace(m[0], ' '); }
+  }
+  // a time that's already gone today, with no day said, means tomorrow
+  if (time && !dayHit && date === t && time < nowHM()) date = addDays(t, 1);
+  let text = s.replace(/\s+/g, ' ').trim().replace(/^(to|that|about)\s+/i, '').replace(/\s+(at|by|on|around)$/i, '').replace(/^[,.\s]+|[,\s]+$/g, '');
+  if (!text) text = String(raw || '').trim();
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+  const measure = /\d+(\.\d+)?\s*(by|x|times|mm|millimet|met(er|re)s?|m\b|cm|lineal)/i.test(raw) && !remind && !time;
+  const kind = remind || time || (dayHit && date !== t) ? 'reminder' : measure ? 'measure' : 'task';
+  return {text: text, date: date, time: time, kind: kind, leadId: matchLead(raw)};
+}
+function fixHour(h, mi, ap){
+  if (!ap) ap = h === 12 || h <= 6 ? 'pm' : 'am'; // working hours: "at 3" means 3pm, "at 7" means 7am
+  if (ap === 'pm' && h < 12) h += 12; if (ap === 'am' && h === 12) h = 0;
+  return String(h % 24).padStart(2, '0') + ':' + String(mi || 0).padStart(2, '0');
+}
+/* link a note to a client when their name is said */
+function matchLead(raw){
+  const s = ' ' + String(raw || '').toLowerCase().replace(/[^a-z0-9' ]+/g, ' ') + ' ';
+  const L = state.leads.filter(l => l.name && l.stage !== 'lost');
+  const has = w => w.length >= 3 && s.indexOf(' ' + w + ' ') >= 0;
+  let hit = L.find(l => has(l.name.toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim()));
+  if (hit) return hit.id;
+  const last = L.filter(l => { const p = l.name.toLowerCase().split(/\s+/); return p.length > 1 && has(p[p.length - 1]); });
+  if (last.length === 1) return last[0].id;
+  const first = L.filter(l => has(l.name.toLowerCase().split(/\s+/)[0]));
+  return first.length === 1 ? first[0].id : '';
+}
+const TASK_KIND = {task: 'Task', reminder: 'Reminder', measure: 'Measurement or note'};
+function taskWhen(x){ return (x.date === today() ? 'Today' : x.date === addDays(today(), 1) ? 'Tomorrow' : nice(x.date)) + (x.time ? ' ' + hm(x.time) : ''); }
+function taskRow(x){
+  const l = x.leadId ? find(x.leadId) : null, late = !x.done && (x.date < today() || (x.date === today() && x.time && x.time < nowHM()));
+  return '<div class="li task' + (x.done ? ' done' : '') + '">' +
+    '<button type="button" class="check small' + (x.done ? ' on' : '') + '" data-act="taskDone" data-task="' + esc(x.id) + '" aria-label="' + (x.done ? 'Not done' : 'Done') + '">' + CHECK + '</button>' +
+    '<span class="when">' + (x.time ? hm(x.time) : x.kind === 'measure' ? 'Note' : 'Any time') + '</span>' +
+    '<span class="name" data-act="taskEdit" data-task="' + esc(x.id) + '">' + esc(x.text) + '</span>' +
+    '<span class="meta">' + [x.kind === 'reminder' ? '<span class="tag' + (late ? ' red' : ' amber') + '">Reminder</span>' : x.kind === 'measure' ? '<span class="tag">Measurement</span>' : '',
+      l ? '<button type="button" class="linkbtn" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</button>' : '',
+      x.audio ? '<button type="button" class="linkbtn" data-act="taskPlay" data-task="' + esc(x.id) + '">Play recording</button>' : ''].filter(Boolean).join(' ') + '</span></div>';
+}
+function openTasks(){ const t = today(); return state.tasks.filter(x => !x.done && x.date <= t).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99')); }
+function renderTasks(){
+  const t = today(), T = state.tasks, by = (a, b) => a.date.localeCompare(b.date) || (a.time || '99').localeCompare(b.time || '99');
+  const over = T.filter(x => !x.done && x.date < t).sort(by), now = T.filter(x => !x.done && x.date === t).sort(by);
+  const tom = T.filter(x => !x.done && x.date === addDays(t, 1)).sort(by), later = T.filter(x => !x.done && x.date > addDays(t, 1)).sort(by);
+  const done = T.filter(x => x.done && (x.doneDate || x.date) >= addDays(t, -7)).sort((a, b) => (b.doneDate || b.date).localeCompare(a.doneDate || a.date));
+  let h = '<div class="viewhead"><div><h1>Tasks and voice notes</h1><p class="sub" style="margin:0">Tap the microphone, say it, done. Say "remind me" or a time and it becomes a reminder.</p></div>' +
+    '<button type="button" class="btn primary" data-act="voice">' + MIC + ' Record a note</button></div>';
+  h += '<form class="quickadd" id="taskAdd"><input name="t" placeholder="Or type one: e.g. Order 20 bags of concrete for Smith job" aria-label="New task"><button class="btn">Add</button></form>';
+  const list = a => '<div class="list">' + a.map(taskRow).join('') + '</div>';
+  if (over.length) h += section('Overdue', over.length, '', list(over), '');
+  h += section('Today', now.length, '', now.length ? list(now) : '', 'Nothing for today yet.');
+  if (tom.length) h += section('Tomorrow', tom.length, '', list(tom), '');
+  if (later.length) h += section('Coming up', later.length, '', '<div class="list">' + later.map(x => taskRow(x).replace('<span class="when">', '<span class="when">' + esc(nice(x.date)) + ' ')).join('') + '</div>', '');
+  if (done.length) h += section('Done in the last week', done.length, '', list(done), '');
+  return h;
+}
+const MIC = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg>';
+
+/* recording */
+let rec = null;
+function speechCtor(){ return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
+function voiceStart(){
+  const SR = speechCtor();
+  openModal(head('Listening') + '<div class="voicebox"><div class="micbig' + (SR ? ' live' : '') + '">' + MIC + '</div>' +
+    '<p class="vtext" id="vText">' + (SR ? 'Start talking…' : 'Recording…') + '</p>' +
+    '<p class="sub">Try: "Smith deck, 4.2 by 3.6, posts at 1.2" or "Remind me to call Dave at 3pm" or "Pick up materials at 1pm tomorrow".</p>' +
+    (SR ? '' : '<p class="warnline">This browser can\'t turn speech into text, so it will keep the recording and you can type what it says. Chrome on Android and Safari on iPhone can.</p>') + '</div>' +
+    '<div class="foot"><button type="button" class="btn" data-act="voiceCancel">Cancel</button><span class="spacer"></span><button type="button" class="btn primary" data-act="voiceStop">Stop and save</button></div>');
+  rec = {final: '', cur: '', interim: '', sr: null, mr: null, chunks: [], stopping: false, started: Date.now()};
+  const R = rec;
+  if (SR) {
+    const sr = new SR(); R.sr = sr;
+    sr.lang = 'en-AU'; sr.continuous = true; sr.interimResults = true;
+    sr.onresult = e => {
+      let fin = '', mid = '';
+      for (let i = 0; i < e.results.length; i++) { const r = e.results[i]; if (r.isFinal) fin += r[0].transcript + ' '; else mid += r[0].transcript; }
+      R.cur = fin; R.interim = mid;
+      const el = $('#vText'); if (el && !R.stopping) el.textContent = (R.final + fin + mid).trim() || 'Start talking…';
+    };
+    sr.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { R.denied = true; voiceFinish(); } };
+    sr.onend = () => {
+      if (R.stopping) { voiceFinish(); return; }
+      R.final += (R.cur || ''); R.cur = ''; R.interim = '';
+      if (rec === R && $('#vText') && Date.now() - R.started < 120000) { try { sr.start(); return; } catch (err) { /* fall through */ } }
+      if (rec === R) { R.stopping = true; voiceFinish(); }
+    };
+    try { sr.start(); } catch (err) { toast('Couldn\'t start the microphone.'); }
+  } else if (navigator.mediaDevices && window.MediaRecorder) {
+    navigator.mediaDevices.getUserMedia({audio: true}).then(st => {
+      if (rec !== R) { st.getTracks().forEach(x => x.stop()); return; }
+      const mr = new MediaRecorder(st); R.mr = mr; R.stream = st;
+      mr.ondataavailable = e => { if (e.data && e.data.size) R.chunks.push(e.data); };
+      mr.onstop = () => { st.getTracks().forEach(x => x.stop()); voiceFinish(); };
+      mr.start();
+    }).catch(() => { R.denied = true; voiceFinish(); });
+  }
+}
+function voiceStop(){
+  const R = rec; if (!R || R.stopping) return;
+  R.stopping = true;
+  const el = $('#vText'); if (el) el.textContent = 'Saving…';
+  if (R.sr) { R.snapText = R.final + (R.cur || '') + (R.interim || ''); try { R.sr.stop(); } catch (e) { voiceFinish(); } setTimeout(() => { if (rec === R) voiceFinish(); }, 1500); }
+  else if (R.mr && R.mr.state !== 'inactive') R.mr.stop();
+  else voiceFinish();
+}
+function voiceCancel(){
+  const R = rec; rec = null; if (!R) { closeModal(); return; }
+  R.stopping = true;
+  try { if (R.sr) R.sr.abort(); } catch (e) { /* ignore */ }
+  try { if (R.mr && R.mr.state !== 'inactive') { R.mr.onstop = null; R.mr.stop(); } if (R.stream) R.stream.getTracks().forEach(x => x.stop()); } catch (e) { /* ignore */ }
+  closeModal();
+}
+function voiceFinish(){
+  const R = rec; if (!R) return; rec = null;
+  if (R.denied) { closeModal(); toast('The microphone is blocked. Allow it for this site in your browser settings, then try again.'); return; }
+  const latest = (R.final + (R.cur || '') + (R.interim || '')).trim(), snapT = (R.snapText || '').trim();
+  const heard = latest.length >= snapT.length ? latest : snapT;
+  const audio = R.chunks.length ? new Blob(R.chunks, {type: R.chunks[0].type || 'audio/webm'}) : null;
+  if (!heard && !audio) { closeModal(); toast('Didn\'t catch anything. Try again a bit closer to the phone.'); return; }
+  const p = heard ? parseVoice(heard) : {text: 'Voice note', date: today(), time: '', kind: 'task', leadId: ''};
+  const x = normTask(Object.assign(p, {created: new Date().toISOString(), heard: heard}));
+  snap(); state.tasks.push(x); save();
+  if (audio) audioPut(x.id, audio).then(() => { x.audio = 'here'; save(); }).catch(() => {});
+  if (x.kind === 'reminder' && x.time && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (e) { /* ignore */ } }
+  closeModal(); if (view === 'tasks' || view === 'today' || view === 'calendar') renderMain(); renderHeader();
+  taskModal(x, true);
+}
+
+/* recordings stay on the device that made them (they're too big for the cloud copy) */
+function audioDb(){ return new Promise((ok, no) => { const r = indexedDB.open('quoteboard-audio', 1); r.onupgradeneeded = () => r.result.createObjectStore('a'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+function audioPut(id, blob){ return audioDb().then(db => new Promise((ok, no) => { const tx = db.transaction('a', 'readwrite'); tx.objectStore('a').put(blob, id); tx.oncomplete = ok; tx.onerror = () => no(tx.error); })); }
+function audioGet(id){ return audioDb().then(db => new Promise((ok, no) => { const r = db.transaction('a').objectStore('a').get(id); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); })); }
+function audioDel(id){ return audioDb().then(db => { db.transaction('a', 'readwrite').objectStore('a').delete(id); }).catch(() => {}); }
+function taskPlay(x){
+  audioGet(x.id).then(b => { if (!b) { toast('That recording was made on another device.'); return; } const a = new Audio(URL.createObjectURL(b)); a.play(); })
+    .catch(() => toast('That recording was made on another device.'));
+}
+
+function taskModal(x, fresh){
+  const leads = state.leads.filter(l => l.stage !== 'lost' || l.id === x.leadId).sort((a, b) => a.name.localeCompare(b.name));
+  const title = fresh ? (x.kind === 'reminder' ? 'Reminder set: ' + taskWhen(x) : x.kind === 'measure' ? 'Saved to today\'s notes' : 'Saved to today\'s tasks') : 'Task';
+  openModal(head(esc(title)) + '<form id="tf">' +
+    '<label>What<textarea name="text" rows="3">' + esc(x.text) + '</textarea></label>' +
+    (x.heard && x.heard !== x.text ? '<p class="sub">Heard: "' + esc(x.heard) + '"</p>' : '') +
+    '<div class="grid2"><label>Type<select name="kind">' + Object.keys(TASK_KIND).map(k => '<option value="' + k + '"' + (x.kind === k ? ' selected' : '') + '>' + TASK_KIND[k] + '</option>').join('') + '</select></label>' +
+    '<label>Client<select name="leadId"><option value="">None</option>' + leads.map(l => '<option value="' + l.id + '"' + (l.id === x.leadId ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') + '</select></label>' +
+    '<label>Day<input type="date" name="date" value="' + esc(x.date) + '"></label><label>Time (for a reminder)<input type="time" name="time" value="' + esc(x.time) + '"></label></div>' +
+    (x.audio ? '<p><button type="button" class="btn small" data-act="taskPlay" data-task="' + esc(x.id) + '">Play recording</button></p>' : '') +
+    '<div class="foot"><button type="button" class="btn danger" id="tDel">Delete</button>' + (x.time ? '<button type="button" class="btn" id="tIcs">Add to phone calendar</button>' : '') +
+    '<span class="spacer"></span><button class="btn primary">' + (fresh ? 'Done' : 'Save') + '</button></div></form>', root => {
+    const f = root.querySelector('#tf');
+    f.addEventListener('submit', e => {
+      e.preventDefault(); snap();
+      x.text = f.text.value.trim() || x.text; x.kind = f.kind.value; x.leadId = f.leadId.value; x.date = f.date.value || today(); x.time = f.time.value;
+      if (x.time && x.kind === 'task') x.kind = 'reminder';
+      closeModal(); commit(fresh ? 'Saved.' : 'Task saved.');
+    });
+    root.querySelector('#tDel').addEventListener('click', () => { snap(); state.tasks = state.tasks.filter(y => y !== x); audioDel(x.id); closeModal(); commit('Deleted.'); });
+    const ics = root.querySelector('#tIcs'); if (ics) ics.addEventListener('click', () => taskIcs(x));
+  });
+  if (fresh) { const ta = $('#tf textarea'); if (ta) ta.blur(); }
+}
+function taskIcs(x){
+  if (!x.time) return;
+  const st = x.date.replace(/-/g, '') + 'T' + x.time.replace(':', '') + '00';
+  const endD = new Date(parse(x.date).getTime()); const hh = +x.time.slice(0, 2), mi = +x.time.slice(3); endD.setHours(hh, mi + 15);
+  const en = iso(endD).replace(/-/g, '') + 'T' + String(endD.getHours()).padStart(2, '0') + String(endD.getMinutes()).padStart(2, '0') + '00';
+  const l = x.leadId ? find(x.leadId) : null, txt = s => String(s).replace(/[\\,;]/g, m => '\\' + m).replace(/\n/g, '\\n');
+  const ics = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Quote Board//EN','BEGIN:VEVENT','UID:' + x.id + '@quoteboard','DTSTAMP:' + new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z',
+    'DTSTART:' + st, 'DTEND:' + en, 'SUMMARY:' + txt(x.text), (l ? 'DESCRIPTION:' + txt(l.name + (l.phone ? ' ' + l.phone : '')) : 'DESCRIPTION:Quote Board reminder'),
+    'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:' + txt(x.text),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+  download('reminder-' + x.date + '-' + x.time.replace(':', '') + '.ics', ics, 'text/calendar');
+  toast('Open the downloaded file to add it to your phone\'s calendar. Your phone will ring at that time.');
+}
+/* pop up reminders that come due while the board is open */
+const NKEY = 'quoteboard.notified';
+function reminderCheck(){
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem(NKEY)) || {}; } catch (e) { /* ignore */ }
+  const t = today(), n = nowHM();
+  const due = state.tasks.filter(x => !x.done && x.time && x.date === t && x.time <= n && !seen[x.id]);
+  if (!due.length) return;
+  due.forEach(x => {
+    seen[x.id] = 1;
+    const l = x.leadId ? find(x.leadId) : null, msg = x.text + (l && l.phone ? ' (' + l.name + ', ' + l.phone + ')' : '');
+    if (window.Notification && Notification.permission === 'granted') { try { new Notification('Reminder: ' + hm(x.time), {body: msg, tag: x.id}); } catch (e) { /* ignore */ } }
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    toast('Reminder: ' + msg);
+  });
+  try { localStorage.setItem(NKEY, JSON.stringify(seen)); } catch (e) { /* ignore */ }
+}
+
 /* ---------- modals ---------- */
 function head(title){ return '<div class="sheet-head"><h2>' + title + '</h2><button type="button" class="x" data-act="close" aria-label="Close">&times;</button></div>'; }
 function foot(label){ return '<div class="foot"><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">' + label + '</button></div>'; }
@@ -1832,7 +2091,8 @@ function openModal(html, mount){
   const f = sheet.querySelector('input:not([type=hidden]):not([type=radio]):not([type=checkbox]),textarea,select');
   if (f) f.focus();
 }
-function closeModal(){ $('#modal').hidden = true; $('#sheet').innerHTML = ''; document.body.classList.remove('noscroll'); }
+function closeModal(){ if (rec && !rec.stopping) { const R = rec; rec = null; R.stopping = true; try { if (R.sr) R.sr.abort(); if (R.mr && R.mr.state !== 'inactive') { R.mr.onstop = null; R.mr.stop(); } if (R.stream) R.stream.getTracks().forEach(x => x.stop()); } catch (e) { /* ignore */ } }
+  $('#modal').hidden = true; $('#sheet').innerHTML = ''; document.body.classList.remove('noscroll'); }
 function modalOpen(){ return !$('#modal').hidden; }
 function selectBox(name, opts, val){
   const list = val && opts.indexOf(val) < 0 ? opts.concat([val]) : opts;
@@ -2127,7 +2387,7 @@ function detailModal(l){
       '<label>Site visit<input type="date" name="siteVisit" value="' + esc(l.siteVisit) + '"></label>' +
     '</div>' +
     '<label>What they want<textarea name="details">' + esc(l.details) + '</textarea></label>' +
-    photoBits + quoteBits + wonBits + calBits + dzBits + lostBits +
+    photoBits + quoteBits + wonBits + calBits + dzBits + (() => { const tk = state.tasks.filter(x => x.leadId === l.id).sort((a, b) => b.date.localeCompare(a.date)); return tk.length ? '<h3>Voice notes and tasks</h3><div class="list">' + tk.map(taskRow).join('') + '</div>' : ''; })() + lostBits +
     '<label>Notes<textarea name="notes">' + esc(l.notes) + '</textarea></label>' +
     '<h3>History</h3><ul class="history">' + (l.log.map(e => '<li><span>' + nice(e.date) + '</span>' + esc(e.text) + '</li>').join('') || '<li>Nothing yet</li>') + '</ul>' +
     '<div class="foot"><button type="button" class="btn danger" data-act="delete" data-id="' + l.id + '">Delete</button><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div>' +
@@ -2262,7 +2522,7 @@ function downloadReminder(){
 }
 function wipe(){
   if (!confirm('Delete every lead on this board' + (signedIn() ? ', on every device' : '') + '? Download a backup first if you might need them.')) return;
-  snap(); state.leads = []; state.events = []; state.designs = []; commit('Everything deleted.');
+  snap(); state.leads = []; state.events = []; state.designs = []; state.tasks = []; commit('Everything deleted.');
 }
 
 /* ---------- sample data ---------- */
@@ -2389,12 +2649,15 @@ function mergeBoards(base, local, remote){
   if (!base) { // first sign-in on this device: the cloud wins, real leads and entries only found here are added
     const R = byId(remote.leads), RE = byId(remote.events);
     const RD = byId(remote.designs);
+    const RT = byId(remote.tasks);
     return {leads: remote.leads.concat(local.leads.filter(l => !R[l.id] && !l.sample)),
       events: remote.events.concat(local.events.filter(e => !RE[e.id])),
+      tasks: (remote.tasks || []).concat((local.tasks || []).filter(t => !RT[t.id])),
       designs: remote.designs.concat(local.designs.filter(x => !RD[x.id])), settings: remote.settings};
   }
   return {leads: mergeList(base.leads, local.leads, remote.leads, mergeLead),
     events: mergeList(base.events || [], local.events, remote.events, mergeFields),
+    tasks: mergeList(base.tasks || [], local.tasks || [], remote.tasks || [], mergeFields),
     designs: mergeList(base.designs || [], local.designs, remote.designs, mergeFields),
     settings: mergeFields(base.settings, local.settings, remote.settings)};
 }
@@ -2642,6 +2905,12 @@ document.addEventListener('click', e => {
         snap(); state.leads = state.leads.filter(x => x !== l); state.events = state.events.filter(x => x.leadId !== l.id); state.designs.forEach(x => { if (x.leadId === l.id) x.leadId = ''; }); closeModal(); commit('Deleted ' + l.name + '.');
       }
       break;
+    case 'voice': if (!rec) { closeModal(); voiceStart(); } break;
+    case 'voiceStop': voiceStop(); break;
+    case 'voiceCancel': voiceCancel(); break;
+    case 'taskEdit': { const x = state.tasks.find(y => y.id === b.dataset.task); if (x) { closeModal(); taskModal(x); } } break;
+    case 'taskPlay': { const x = state.tasks.find(y => y.id === b.dataset.task); if (x) taskPlay(x); } break;
+    case 'taskDone': { const x = state.tasks.find(y => y.id === b.dataset.task); if (!x) break; snap(); x.done = !x.done; x.doneDate = x.done ? today() : ''; commit(x.done ? 'Done: ' + x.text : 'Back on the list.'); } break;
     case 'dzNew': dzNew(''); break;
     case 'dzNewResto': dzNew('', 'resto'); break;
     case 'dzOpen': designId = b.dataset.dz; dzSel = -1; view = 'design'; closeModal(); render(); window.scrollTo(0, 0); break;
@@ -2791,6 +3060,15 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpen(
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!modalOpen()) render(); scheduleSync(0); } });
 window.addEventListener('online', () => scheduleSync(0));
 setInterval(() => { if (!document.hidden) scheduleSync(0); }, 45000);
+setInterval(reminderCheck, 20000);
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'taskAdd') return;
+  e.preventDefault();
+  const v = e.target.t.value.trim(); if (!v) return;
+  const p = parseVoice(v);
+  snap(); state.tasks.push(normTask(Object.assign(p, {created: new Date().toISOString()})));
+  commit(p.kind === 'reminder' ? 'Reminder set: ' + p.text + ', ' + (p.date === today() ? 'today' : nice(p.date)) + (p.time ? ' ' + hm(p.time) : '') + '.' : 'Added to ' + (p.date === today() ? 'today' : nice(p.date)) + '.');
+});
 setInterval(() => { if (today() !== renderedDay && !modalOpen()) render(); }, 60000);
 window.addEventListener('storage', e => { if (e.key === KEY && !modalOpen()) { state = load(); render(); } });
 
