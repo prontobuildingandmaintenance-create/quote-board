@@ -1310,8 +1310,9 @@ function dzCalc(d){
       rows: rows.map(r => ({c: r.c, segs: r.segs})), swap: swap, back: back, x0: bb.x0, y0: bb.y0,
       breakers: breakers.map(b => ({x: b.x, p: b.p, segs: b.segs})),
       joists: joists.map(j => j.segs.map(s => seg(false, j.c, s))).flat(), brkJoists: joists.filter(j => j.brk).map(j => j.segs.map(s => seg(false, j.c, s))).flat(),
-      bearers: bearers.map((b, i, all) => ({n: all.slice(0, i + 1).filter(x => !x.wall).length, c: b.c, wall: b.wall, fix: b.fix, posts: b.posts.length, each: b.each, lines: b.segs.map(s => seg(true, b.c, s))})),
-      foot: foot.map(f => back(f[0], f[1])), bys: bys
+      bearers: bearers.map((b, i, all) => ({n: all.slice(0, i + 1).filter(x => !x.wall).length, c: b.c, wall: b.wall, fix: b.fix, posts: b.posts.length, px: b.posts.slice(), each: b.each, lines: b.segs.map(s => seg(true, b.c, s))})),
+      foot: foot.map(f => back(f[0], f[1])), bys: bys, x1: bb.x1, y1: bb.y1, wP: P,
+      jcs: [...new Set([bb.x0, bb.x1].concat(joists.map(j => j.c)).map(c => Math.round(c)))].sort((a, b) => a - b)
     }};
 }
 const GST_RATE = 0.1;
@@ -1361,8 +1362,28 @@ function planSvg(d, g, o){
         const lx = mid[0] + (dr.swap ? fs * 0.9 : 0), ly = mid[1] + (dr.swap ? 0 : fs * 0.9);
         s += t(lx, ly, b.wall ? 'Wall plate: ' + b.fix + ' mungoes @ ' + mm(b.each || 0) : 'B' + b.n + ': ' + b.posts + ' footings @ ' + mm(b.each || 0), ' fill="' + (b.wall ? '#4b5563' : '#8a4b12') + '" font-weight="bold"' + (dr.swap ? ' transform="rotate(-90 ' + lx + ' ' + ly + ')"' : ''));
       });
-      const ys = dr.bys, edgeX = (dr.swap ? B.y0 : B.x0) - pad * 0.8;
-      ys.forEach((y, i) => { if (i) { const m = (y + ys[i - 1]) / 2, p = dr.back(edgeX, m); s += t(p[0], p[1], mm(y - ys[i - 1]), ' fill="#8a4b12"'); } });
+      const halo = ' stroke="#fff" stroke-width="' + fs * 0.28 + '" paint-order="stroke"', rot = a => ' transform="rotate(-90 ' + a[0] + ' ' + a[1] + ')"';
+      const tick = (p, q) => '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '"/>';
+      // bearer spacings: a dimension line down the start side, edge to bearer to bearer to edge
+      const ys = [dr.y0].concat(g.bLines.map(b => dr.y0 + b.p), [dr.y1]).map(Math.round).filter((v, i, A) => !i || v !== A[i - 1]);
+      const ex = dr.x0 - fs * 3.2;
+      s += '<g stroke="#8a4b12" stroke-width="' + sw * 1.2 + '">' + tick(dr.back(ex, ys[0]), dr.back(ex, ys[ys.length - 1])) + ys.map(y => tick(dr.back(ex - fs * 0.4, y), dr.back(ex + fs * 0.4, y))).join('') + '</g>';
+      ys.forEach((y, i) => { if (!i || y - ys[i - 1] < fs) return; const p = dr.back(ex - fs * 0.45, (y + ys[i - 1]) / 2);
+        s += t(p[0], p[1], mm(y - ys[i - 1]), ' fill="#8a4b12" font-weight="bold" font-size="' + fs * 0.8 + '"' + halo + (dr.swap ? '' : rot(p))); });
+      // joist centres: a dimension line along the start edge with every spacing written on it
+      const J = dr.jcs, jy = dr.y0 - fs * 3.2;
+      s += '<g stroke="#2a64a8" stroke-width="' + sw * 1.2 + '">' + tick(dr.back(J[0], jy), dr.back(J[J.length - 1], jy)) + J.map(x => tick(dr.back(x, jy - fs * 0.4), dr.back(x, jy + fs * 0.4))).join('') + '</g>';
+      J.forEach((x, i) => { if (!i) return; const gp = x - J[i - 1]; if (gp < fs * 1.1) return; const p = dr.back((x + J[i - 1]) / 2, jy - fs * 0.75);
+        s += t(p[0], p[1], mm(gp), ' fill="#2a64a8" font-weight="bold" font-size="' + fs * 0.62 + '"' + halo + (dr.swap ? rot(p) : '')); });
+      const jl = dr.back(J[0] - fs * 0.5, jy); s += t(jl[0], jl[1], 'Joists', ' fill="#2a64a8" font-size="' + fs * 0.6 + '" text-anchor="end"' + (dr.swap ? rot(jl) : ''));
+    }
+    if (o.drag) { // grab a bearer and drag it: brown handle in the middle, the whole line is grabbable too
+      dr.bearers.forEach((b, k) => { if (b.wall) return; b.lines.forEach((l, li) => {
+        s += '<line class="bgrab" data-bi="' + k + '" x1="' + l[0] + '" y1="' + l[1] + '" x2="' + l[2] + '" y2="' + l[3] + '" stroke="transparent" stroke-width="' + fs * 1.4 + '" style="cursor:' + (dr.swap ? 'ew' : 'ns') + '-resize"/>';
+        if (li) return; const m = [l[0] + (l[2] - l[0]) * 0.22, l[1] + (l[3] - l[1]) * 0.22], r = fs * 0.62;
+        s += '<g class="bgrab" data-bi="' + k + '" style="cursor:' + (dr.swap ? 'ew' : 'ns') + '-resize"><circle cx="' + m[0] + '" cy="' + m[1] + '" r="' + r + '" fill="#8a4b12" stroke="#fff" stroke-width="' + sw * 2 + '"/>' +
+          '<text x="' + m[0] + '" y="' + m[1] + '" font-size="' + r * 1.3 + '" fill="#fff" text-anchor="middle" dominant-baseline="central"' + (dr.swap ? ' transform="rotate(-90 ' + m[0] + ' ' + m[1] + ')"' : '') + '>⇕</text></g>';
+      }); });
     }
     s += '<polygon points="' + pts + '" fill="none" stroke="#2a64a8" stroke-width="' + sw * 2.5 + '"/>';
   }
@@ -1398,81 +1419,82 @@ function planSvg(d, g, o){
   return s + '</svg>';
 }
 
-/* footing set-out: every footing measured from one datum corner, along the house wall and straight out from it
-   (or from the top-left corner when nothing is against the house), so it can be pegged with one tape and a square. */
+/* footing set-out: one row of stirrups per bearer. On site you only need two things:
+   the spacing between the rows, and the spacing between stirrups along each row, edge to edge. */
 function setoutData(d, g){
-  const hi = d.house.length ? d.house.slice().sort((a, b) => a - b)[0] : -1, P = d.pts, n = P.length;
-  let a, u, nv, ref;
-  if (hi >= 0) {
-    const p = P[hi], q = P[(hi + 1) % n], len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-    u = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]; nv = [-u[1], u[0]];
-    const mid = [(p[0] + q[0]) / 2 + nv[0] * 50, (p[1] + q[1]) / 2 + nv[1] * 50];
-    if (!inside(P, mid[0], mid[1])) nv = [u[1], -u[0]];
-    a = p; ref = 'house';
-  } else { const B = bbox(P); a = [B.x0, B.y0]; u = [1, 0]; nv = [0, 1]; ref = 'corner'; }
-  const r5 = v => Math.round(v / 5) * 5 + 0, loc = pt => [r5((pt[0] - a[0]) * u[0] + (pt[1] - a[1]) * u[1]), r5((pt[0] - a[0]) * nv[0] + (pt[1] - a[1]) * nv[1])];
-  const world = (al, out) => [a[0] + u[0] * al + nv[0] * out, a[1] + u[1] * al + nv[1] * out];
-  const F = g.draw.foot.map(f => ({w: f, l: loc(f)})).sort((x, y) => x.l[1] - y.l[1] || x.l[0] - y.l[0]);
-  F.forEach((f, i) => { f.no = i + 1; });
-  const rowsOut = [...new Set(F.map(f => Math.round(f.l[1] / 5) * 5))].sort((x, y) => x - y);
-  F.forEach(f => { f.row = rowsOut.indexOf(Math.round(f.l[1] / 5) * 5) + 1; });
+  const dr = g.draw, r5 = v => Math.round(v / 5) * 5 + 0;
+  const rows = dr.bearers.filter(b => !b.wall && b.px && b.px.length).map(b => {
+    const al = b.px.slice().sort((x, y) => x - y), cs = cutAt(dr.wP, true, b.c);
+    const e0 = Math.min(al[0], ...cs.map(s => s[0])), e1 = Math.max(al[al.length - 1], ...cs.map(s => s[1]));
+    const chain = [e0].concat(al, [e1]), gaps = chain.slice(1).map((v, i) => r5(v - chain[i]));
+    return {c: b.c, name: 'B' + b.n, px: al, e0: e0, e1: e1, chain: chain, gaps: gaps};
+  }).sort((x, y) => x.c - y.c);
+  const side = [dr.y0].concat(rows.map(r => r.c), [dr.y1]).filter((v, i, A) => !i || Math.abs(v - A[i - 1]) > 1);
+  // which edge is the house: rows are measured from it when it runs along the bearers
+  let from = d.dir === 'v' ? 'left edge' : 'top edge', sideFlip = false;
+  d.house.forEach(i => { const p = d.pts[i], q = d.pts[(i + 1) % d.pts.length], a = dr.back(0, 0), sw = dr.swap;
+    const wy1 = sw ? p[0] : p[1], wy2 = sw ? q[0] : q[1];
+    if (Math.abs(wy1 - wy2) < 1) { if (Math.abs(wy1 - dr.y0) < 1) from = 'house'; else if (Math.abs(wy1 - dr.y1) < 1) { from = 'house'; sideFlip = true; } } });
   const M = []; // mungo positions along any wall plate
-  g.draw.bearers.filter(b => b.wall).forEach(b => b.lines.forEach(l => { const k = b.fix || 2; for (let i = 0; i < k; i++) { const t = i / Math.max(1, k - 1); M.push([l[0] + (l[2] - l[0]) * t, l[1] + (l[3] - l[1]) * t]); } }));
+  dr.bearers.filter(b => b.wall).forEach(b => b.lines.forEach(l => { const k = b.fix || 2; for (let i = 0; i < k; i++) { const t = i / Math.max(1, k - 1); M.push([l[0] + (l[2] - l[0]) * t, l[1] + (l[3] - l[1]) * t]); } }));
   let diag = null;
-  if (F.length >= 4) { // outermost footings make a rectangle to check square
-    const al = F.map(f => f.l[0]), ou = F.map(f => f.l[1]), w = Math.max(...al) - Math.min(...al), h = Math.max(...ou) - Math.min(...ou);
-    if (w > 0 && h > 0) diag = {w: w, h: h, d: Math.round(Math.hypot(w, h))};
+  if (rows.length >= 2) { // first and last row, outside stirrups: a rectangle to check square
+    const a = rows[0], b = rows[rows.length - 1], x0 = Math.max(a.px[0], b.px[0]), x1 = Math.min(a.px[a.px.length - 1], b.px[b.px.length - 1]);
+    const w = x1 - x0, h = b.c - a.c; if (w > 0 && h > 0) diag = {w: r5(w), h: r5(h), d: r5(Math.hypot(w, h))};
   }
-  return {a: a, u: u, nv: nv, ref: ref, loc: loc, world: world, F: F, M: M, rowsOut: rowsOut, diag: diag};
+  const count = rows.reduce((s, r) => s + r.px.length, 0);
+  return {rows: rows, side: side, from: from, sideFlip: sideFlip, M: M, diag: diag, count: count, r5: r5};
 }
 function setoutSvg(d, g, o){
   o = o || {};
-  const S = setoutData(d, g), B = bbox(d.pts), size = Math.max(B.w, B.h, 2000), pad = size * 0.2 + 500;
-  const fs = size / (o.print ? 42 : 32), sw = size / 900, col = '#b4442c';
+  const S = setoutData(d, g), dr = g.draw, B = bbox(d.pts), size = Math.max(B.w, B.h, 2000), pad = size * 0.16 + 400;
+  const fs = size / (o.print ? 36 : 28), sw = size / 900, red = '#b4442c', ink = '#1c2420';
   const vb = [B.x0 - pad, B.y0 - pad, B.w + pad * 2, B.h + pad * 2];
+  const W = (x, y) => dr.back(x, y); // working (along the bearers, across them) to page
   const t = (x, y, s, extra) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="middle"' + (extra || '') + '>' + esc(s) + '</text>';
   const ln = (p, q, st) => '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" ' + st + '/>';
-  const ang = v => { let A = Math.atan2(v[1], v[0]) * 180 / Math.PI; if (A > 90) A -= 180; if (A <= -90) A += 180; return A.toFixed(1); };
+  const along = p => dr.swap ? ' transform="rotate(-90 ' + p[0] + ' ' + p[1] + ')"' : '', across = p => dr.swap ? '' : ' transform="rotate(-90 ' + p[0] + ' ' + p[1] + ')"';
+  const halo = ' stroke="#fff" stroke-width="' + fs * 0.3 + '" paint-order="stroke"';
   let s = '<svg class="plansvg" viewBox="' + vb.join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
   s += '<polygon points="' + d.pts.map(p => p.join(',')).join(' ') + '" fill="#f4f6f2" stroke="#9aa39d" stroke-width="' + sw * 1.5 + '" stroke-dasharray="' + sw * 8 + ' ' + sw * 5 + '"/>';
-  d.pts.forEach((p, i) => { if (d.house.indexOf(i) >= 0) { const q = d.pts[(i + 1) % d.pts.length]; s += ln(p, q, 'stroke="#555" stroke-width="' + sw * 9 + '"'); } });
-  // string lines through each row of footings
-  S.rowsOut.forEach((out, i) => {
-    const row = S.F.filter(f => f.row === i + 1), al = row.map(f => f.l[0]);
-    s += ln(S.world(Math.min(...al) - 300, out), S.world(Math.max(...al) + 300, out), 'stroke="' + col + '" stroke-width="' + sw + '" stroke-dasharray="' + sw * 10 + ' ' + sw * 4 + '"');
+  const cen = [B.x0 + B.w / 2, B.y0 + B.h / 2];
+  d.pts.forEach((p, i) => { if (d.house.indexOf(i) < 0) return; const q = d.pts[(i + 1) % d.pts.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    s += ln(p, q, 'stroke="#555" stroke-width="' + sw * 9 + '"');
+    let nx = -(q[1] - p[1]) / len, ny = (q[0] - p[0]) / len; const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    if ((cen[0] - mx) * nx + (cen[1] - my) * ny > 0) { nx = -nx; ny = -ny; }
+    const m = [mx + nx * fs * 1.1, my + ny * fs * 1.1], vert = Math.abs(q[0] - p[0]) < Math.abs(q[1] - p[1]);
+    s += t(m[0], m[1], 'HOUSE', ' fill="#555" font-weight="bold" font-size="' + fs * 0.7 + '"' + (vert ? ' transform="rotate(-90 ' + m[0] + ' ' + m[1] + ')"' : '')); });
+  // each row: a string line edge to edge, a tick at every stirrup, the spacing written between them
+  S.rows.forEach(r => {
+    s += ln(W(r.e0, r.c), W(r.e1, r.c), 'stroke="' + red + '" stroke-width="' + sw * 1.4 + '"');
+    r.chain.forEach(v => { s += ln(W(v, r.c - fs * 0.45), W(v, r.c + fs * 0.45), 'stroke="' + red + '" stroke-width="' + sw * 1.6 + '"'); });
+    r.gaps.forEach((gp, i) => { if (gp < 1) return; const m = W((r.chain[i] + r.chain[i + 1]) / 2, r.c - fs * 0.95);
+      s += t(m[0], m[1], mm(gp), ' fill="' + ink + '" font-weight="bold" font-size="' + fs * 0.8 + '"' + halo + along(m)); });
+    const nm = W(r.e0 - fs * 1.4, r.c); s += t(nm[0], nm[1], r.name, ' fill="#8a4b12" font-weight="bold" font-size="' + fs * 0.85 + '"' + along(nm));
   });
-  // running dimensions along the datum line (unique along-the-wall positions) and out from it (rows)
-  const alongs = [...new Set(S.F.map(f => Math.round(f.l[0] / 5) * 5))].sort((x, y) => x - y);
-  const chainOut = -(fs * 2.2), chainAl = Math.min(0, ...alongs) - fs * 2.6;
-  s += ln(S.world(Math.min(0, ...alongs), chainOut), S.world(Math.max(...alongs, 0), chainOut), 'stroke="#1c2420" stroke-width="' + sw + '"');
-  alongs.forEach(v => { const p = S.world(v, chainOut); s += ln(S.world(v, chainOut - fs * 0.35), S.world(v, chainOut + fs * 0.35), 'stroke="#1c2420" stroke-width="' + sw * 1.4 + '"');
-    const tp = S.world(v, chainOut - fs * 0.95); s += t(tp[0], tp[1], mm(v), ' font-size="' + fs * 0.7 + '" fill="#1c2420" transform="rotate(' + (+ang(S.u) - 90) + ' ' + tp[0] + ' ' + tp[1] + ')" text-anchor="start"'); });
-  s += ln(S.world(chainAl, 0), S.world(chainAl, Math.max(...S.rowsOut, 0)), 'stroke="#1c2420" stroke-width="' + sw + '"');
-  S.rowsOut.forEach(v => { s += ln(S.world(chainAl - fs * 0.35, v), S.world(chainAl + fs * 0.35, v), 'stroke="#1c2420" stroke-width="' + sw * 1.4 + '"');
-    const tp = S.world(chainAl - fs * 0.6, v); s += t(tp[0], tp[1], mm(v), ' font-size="' + fs * 0.7 + '" fill="#1c2420" text-anchor="end" transform="rotate(' + ang(S.u) + ' ' + tp[0] + ' ' + tp[1] + ')"'); });
-  // datum
-  s += '<circle cx="' + S.a[0] + '" cy="' + S.a[1] + '" r="' + fs * 0.55 + '" fill="#fff" stroke="' + col + '" stroke-width="' + sw * 2.5 + '"/><circle cx="' + S.a[0] + '" cy="' + S.a[1] + '" r="' + fs * 0.15 + '" fill="' + col + '"/>';
-  const dl = S.world(-fs * 1.2, -fs * 1.2); s += t(dl[0], dl[1], 'DATUM', ' fill="' + col + '" font-weight="bold" font-size="' + fs * 0.8 + '" text-anchor="end"');
-  // mungoes and footings
-  S.M.forEach(m => { s += '<circle cx="' + m[0] + '" cy="' + m[1] + '" r="' + fs * 0.18 + '" fill="#4b5563"/>'; });
-  const fz = Math.max(200, fs * 0.9);
-  S.F.forEach(f => {
-    s += '<rect x="' + (f.w[0] - fz / 2) + '" y="' + (f.w[1] - fz / 2) + '" width="' + fz + '" height="' + fz + '" fill="#fff" stroke="#1c2420" stroke-width="' + sw * 2 + '"/>';
-    s += t(f.w[0], f.w[1], f.no, ' font-size="' + fs * 0.55 + '" font-weight="bold" fill="#1c2420"');
-  });
-  if (S.diag) { const c1 = S.F.reduce((m, f) => f.l[0] + f.l[1] < m.l[0] + m.l[1] ? f : m), c2 = S.F.reduce((m, f) => f.l[0] + f.l[1] > m.l[0] + m.l[1] ? f : m);
-    s += ln(c1.w, c2.w, 'stroke="#2a64a8" stroke-width="' + sw + '" stroke-dasharray="' + sw * 3 + ' ' + sw * 3 + '"'); }
-  const noteY = B.y1 + pad * 0.7;
-  s += t(B.x0 + B.w / 2, noteY, (S.ref === 'house' ? 'Datum: start of the house wall. Along = along the wall, Out = square off the wall.' : 'Datum: top left corner. Along = across the page, Out = down the page.'), ' fill="#5f6b65" font-size="' + fs * 0.75 + '"');
+  // spacing between the rows, edge to row to row to edge
+  const cx = Math.min(...S.rows.map(r => r.e0), dr.x0) - fs * 3.4, sd = S.side;
+  s += ln(W(cx, sd[0]), W(cx, sd[sd.length - 1]), 'stroke="' + ink + '" stroke-width="' + sw * 1.2 + '"');
+  sd.forEach(v => { s += ln(W(cx - fs * 0.4, v), W(cx + fs * 0.4, v), 'stroke="' + ink + '" stroke-width="' + sw * 1.6 + '"'); });
+  sd.forEach((v, i) => { if (!i) return; const m = W(cx - fs * 0.6, (v + sd[i - 1]) / 2);
+    s += t(m[0], m[1], mm(S.r5(v - sd[i - 1])), ' fill="' + ink + '" font-weight="bold" font-size="' + fs * 0.8 + '"' + halo + across(m)); });
+  // stirrups and mungoes
+  S.M.forEach(m => { s += '<circle cx="' + m[0] + '" cy="' + m[1] + '" r="' + fs * 0.2 + '" fill="#4b5563"/>'; });
+  const fz = Math.max(180, fs * 0.55);
+  S.rows.forEach(r => r.px.forEach(x => { const f = W(x, r.c); s += '<rect x="' + (f[0] - fz / 2) + '" y="' + (f[1] - fz / 2) + '" width="' + fz + '" height="' + fz + '" fill="' + ink + '"/>'; }));
+  s += t(B.x0 + B.w / 2, B.y1 + pad * 0.7, 'mm, to stirrup centres. Red lines = string lines.', ' fill="#5f6b65" font-size="' + fs * 0.6 + '"');
   return s + '</svg>';
 }
 function setoutTable(d, g){
-  const S = setoutData(d, g); if (!S.F.length) return '<p class="meta">No footings in this design.</p>';
-  let h = '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Footing</th><th>Along (mm)</th><th>Out (mm)</th><th>Row</th></tr></thead><tbody>' +
-    S.F.map(f => '<tr><td><b>' + f.no + '</b></td><td>' + mm(f.l[0]) + '</td><td>' + mm(f.l[1]) + '</td><td>' + f.row + '</td></tr>').join('') + '</tbody></table></div>';
-  h += '<p class="meta" style="margin-top:6px">Measured from the datum to the centre of each footing. ' + (S.ref === 'house' ? 'Along runs along the house wall, Out runs square off it.' : 'Along runs across the page, Out runs down it.') +
-    (S.diag ? ' Check square: the outside footings make a ' + mm(S.diag.w) + ' x ' + mm(S.diag.h) + ' rectangle, so both diagonals should read <b>' + mm(S.diag.d) + 'mm</b>.' : '') +
-    (S.M.length ? ' Wall plate: ' + S.M.length + ' mungoes, shown as grey dots on the house wall.' : '') + ' Footing size and depth to suit your soil and the engineer, if one is involved.</p>';
+  const S = setoutData(d, g); if (!S.rows.length) return '<p class="meta">No footings in this design.</p>';
+  const base = S.sideFlip ? S.side[S.side.length - 1] : S.side[0];
+  const spaced = r => { const inner = r.gaps.slice(1, -1), same = inner.length && inner.every(x => Math.abs(x - inner[0]) <= 5);
+    return mm(r.gaps[0]) + ' in, then ' + (same ? (inner.length > 1 ? inner.length + ' x ' : '') + mm(inner[0]) : inner.map(mm).join(', ')) + ', ' + mm(r.gaps[r.gaps.length - 1]) + ' to the edge'; };
+  let h = '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Row</th><th>From the ' + esc(S.from) + '</th><th>Stirrups</th><th>Spacing along the row</th></tr></thead><tbody>' +
+    S.rows.map(r => '<tr><td><b>' + r.name + '</b></td><td>' + mm(S.r5(Math.abs(r.c - base))) + '</td><td>' + r.px.length + '</td><td>' + (r.px.length > 1 ? spaced(r) : mm(r.gaps[0]) + ' in from the edge') + '</td></tr>').join('') + '</tbody></table></div>';
+  h += '<p class="meta" style="margin-top:6px">' + S.count + ' stirrups in all. Centre to centre, in mm.' +
+    (S.diag ? ' Check square: from the first stirrup to the last on the outside rows, both diagonals should read <b>' + mm(S.diag.d) + '</b>.' : '') +
+    (S.M.length ? ' Wall plate: ' + S.M.length + ' mungoes into the house, shown as grey dots.' : '') + ' Footing size and depth to suit your soil and the engineer, if one is involved.</p>';
   return h;
 }
 /* shape templates, sizes in metres */
@@ -1869,12 +1891,12 @@ function bearLimits(g, k){ // k = index into g.bLines
 function bearPanel(d, g){
   const side = d.dir === 'v' ? 'left' : 'top', L = g.bLines;
   let h = '<h3 style="margin:14px 0 4px">Bearer positions</h3><p class="sub" style="margin:0 0 8px">' + (g.bAuto ? 'Set automatically. ' : '') +
-    'Measured from the ' + side + ' edge. Slide to suit the site: each slider stops at the ' + mm(g.span) + 'mm joist span and the ' + mm(g.maxOver) + 'mm overhang past the outside bearer.</p>';
+    'To move one, open the <b>Frame</b> view and drag the brown ⇕ handle on the bearer. It stops at the ' + mm(g.span) + 'mm joist span and the ' + mm(g.maxOver) + 'mm overhang past the outside bearer. Measured from the ' + side + ' edge.</p>';
   L.forEach((b, k) => {
     if (b.wall) { h += '<p class="sub" style="margin:0 0 6px"><b>Wall plate</b> against the house at ' + (b.p / 1000).toFixed(2) + 'm: ' + g.mungos + ' mungoes, no footings.</p>'; return; }
     const lim = bearLimits(g, k), gapNext = k < L.length - 1 ? L[k + 1].p - b.p : null;
-    h += '<div class="brkrow"><label>Bearer ' + b.n + ' <b id="bearv' + k + '">' + (b.p / 1000).toFixed(2) + 'm</b>' + (gapNext != null ? ' <span class="meta">· ' + mm(gapNext) + ' to the next</span>' : '') +
-      '<input type="range" min="0" max="' + Math.round(g.deckDepth) + '" step="10" value="' + Math.round(b.p) + '" data-dzbear="' + k + '" data-lo="' + lim[0] + '" data-hi="' + lim[1] + '" style="accent-color:#8a4b12"></label>' +
+    const atLim = lim[0] <= lim[1] && (Math.round(b.p) <= lim[0] || Math.round(b.p) >= lim[1]);
+    h += '<div class="brkrow"><label>Bearer ' + b.n + ' <b id="bearv' + k + '">' + mm(b.p) + ' from the ' + side + '</b>' + (gapNext != null ? ' <span class="meta">· ' + mm(gapNext) + ' to the next</span>' : '') + (atLim ? ' <span class="meta">(at the limit)</span>' : '') + '</label>' +
       '<button type="button" class="btn small danger" data-act="dzDelBear" data-i="' + k + '">Remove</button></div>';
   });
   if (g.spanIssues.length) h += g.spanIssues.map(w => '<p class="warnline">' + esc(w) + '</p>').join('');
@@ -1959,7 +1981,7 @@ function dzRefresh(){
       '<button type="button" class="btn small" data-act="dz3reset">Reset view</button><button type="button" class="btn small" data-act="dz3save">Save picture</button></div>';
     dz3Bind(); dz3Draw();
   } else if (plan && dzLayer === 'setout') plan.innerHTML = setoutSvg(d, g) + setoutTable(d, g);
-  else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape'});
+  else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape', drag: dzLayer === 'frame'});
   const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === 'setout' ? 'Numbered squares are footings. Measure from the red datum: Along the house wall, then Out square off it.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
   const q = $('#dzQty'); if (q) q.innerHTML = dzQty(d, g);
   const ae = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
@@ -3380,6 +3402,29 @@ document.addEventListener('input', e => {
 });
 // dragging the corners of a deck design
 function svgPoint(svg, e){ const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); }
+// dragging a bearer on the frame drawing, held inside the joist span and overhang limits
+let dzBDrag = null;
+document.addEventListener('pointerdown', e => {
+  const h = e.target.closest && e.target.closest('[data-bi]');
+  if (!h || view !== 'design') return;
+  e.preventDefault(); dzBDrag = {k: +h.dataset.bi, moved: false};
+});
+document.addEventListener('pointermove', e => {
+  if (!dzBDrag) return;
+  const d = curDesign(), svg = $('#dzSvg'); if (!d || !svg) return;
+  e.preventDefault();
+  const g = dzCalc(d), p = svgPoint(svg, e), k = dzBDrag.k, lim = bearLimits(g, k);
+  let v = Math.round(((g.draw.swap ? p.x : p.y) - g.draw.y0) / 10) * 10;
+  v = lim[0] > lim[1] ? g.bLines[k].p : Math.min(lim[1], Math.max(lim[0], v));
+  if (Math.abs(v - g.bLines[k].p) < 1) return;
+  d.bearerPos = g.bLines.map((b, i) => i === k ? v : b.p).filter((x, i) => !g.bLines[i].wall); dzBDrag.moved = true;
+  if (!dzBDrag.raf) dzBDrag.raf = requestAnimationFrame(() => { if (dzBDrag) dzBDrag.raf = 0; dzRefresh(); });
+}, {passive: false});
+document.addEventListener('pointerup', () => {
+  if (!dzBDrag) return;
+  const d = curDesign(), moved = dzBDrag.moved; dzBDrag = null;
+  if (d && moved) { touch(d); dzRefresh(); }
+});
 document.addEventListener('pointerdown', e => {
   const v = e.target.closest && e.target.closest('[data-vi]');
   if (!v || view !== 'design') return;
