@@ -2480,7 +2480,8 @@ function dzPrint(kind, dIn, sink){
       '<h2>Project overview</h2><p class="pre">' + esc(text) + '</p>' +
       '<img class="r3" src="' + dz3Image(d, g, 'finished', 1600, 900) + '" alt="3D view of the deck"><p class="meta">Artist\'s impression. Colours and finishes are a guide only.</p>' +
       (A.multi ? levelsSvg(d, {print: true}) : planSvg(d, g, {boards: true, dims: true, print: true})) +
-      '<table><tbody><tr><td><b>Price ex GST</b></td><td class="total">' + cash(ex) + '</td></tr><tr><td>GST</td><td>' + cash(gst(ex) - ex) + '</td></tr><tr><td>Total inc GST</td><td>' + cash(gst(ex)) + '</td></tr>' +
+      '<table><tbody><tr><td><b>Price ex GST</b></td><td class="total">' + cash(ex) + '</td></tr>' +
+        (A.area > 0 ? '<tr><td>Price per m² ex GST</td><td>' + cash(Math.round(ex / A.area)) + ' <span class="meta">(' + m2(A.area) + ' m²)</span></td></tr>' : '') + '<tr><td>GST</td><td>' + cash(gst(ex) - ex) + '</td></tr><tr><td>Total inc GST</td><td>' + cash(gst(ex)) + '</td></tr>' +
         '<tr><td>Deposit to secure your start date (50%)</td><td>' + cash(dep) + ' ex GST <span class="meta">(' + cash(gst(dep)) + ' inc GST)</span></td></tr><tr><td>Balance on completion</td><td>' + cash(ex - dep) + ' ex GST <span class="meta">(' + cash(gst(ex) - gst(dep)) + ' inc GST)</span></td></tr></tbody></table>' + qrBlock(B) +
       (B.terms ? '<h2>Terms</h2><div class="pre">' + esc(B.terms) + '</div>' : '') +
       (B.bank ? '<h2>Payment details</h2><div class="pre">' + esc(B.bank) + '</div>' : '') +
