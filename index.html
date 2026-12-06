@@ -385,7 +385,7 @@ function blankDesign(){
   return {id: uid(), leadId: '', name: 'New deck', created: today(), updated: today(),
     pts: [[0,0],[6000,0],[6000,4000],[0,4000]], house: [0], tpl: {kind: 'rect', L: 6, W: 4, a: 2, b: 1.5},
     board: 'merbau140rl', dir: 'h', frame: true, fascia: 'edge', fasciaRows: 0, breaks: null, height: 400, joist: '', bearer: '', bearerPly: '', wallPlate: true, bearerPos: null,
-    steps: [], balustrade: 0, demo: 0, skips: 0, oil: false, extras: [], overview: '',
+    steps: [], balustrade: 0, balSides: null, demo: 0, skips: 0, oil: false, extras: [], overview: '',
     kind: 'build', resto: {cond: 'light', wash: true, sand: true, punch: true, rescrew: false, replace: 0, steps: 0, rail: 0, coats: 0, oil: 'oil10'},
     act: {days: 0, crew: 2, hrs: 8, mat: 0, other: 0, notes: ''}};
 }
@@ -397,6 +397,7 @@ function normDesign(d){
   if (o.fascia === 'boards') o.fascia = 'edge';
   if (o.breaks != null && !Array.isArray(o.breaks)) o.breaks = null;
   if (o.bearerPos != null && !Array.isArray(o.bearerPos)) o.bearerPos = null;
+  if (o.balSides != null && !Array.isArray(o.balSides)) o.balSides = null;
   if (o.kind !== 'resto') o.kind = 'build';
   ['pts','house','steps','extras'].forEach(k => { if (!Array.isArray(o[k])) o[k] = blankDesign()[k]; });
   if (o.pts.length < 3) o.pts = blankDesign().pts;
@@ -988,12 +989,12 @@ const RESTO_OILS = [['oil10','Intergrain Ultradeck'],['cutekCD50','Cutek Extreme
 const FASCIAS = [['none','No fascia'],['edge','Square edge boards to match the decking'],['fasciaMerbau188','Merbau fascia 188 x 30'],['fasciaPine188','Primed pine fascia 188 x 30'],['fasciaEva150','Eva-Last fascia 150 x 12']];
 // Hyne T3 Green+ MGP10 deck joist table, maximum span in mm at 450 centres: [single span, continuous span]
 const JOIST_SPANS = {'90x35':[900,1500], '90x45':[1400,1800], '140x45':[2600,3000], '190x45':[3600,4100]};
-const DEFAULT_RULES = {joistSpacing:400, joistSize:'90x45', bearerSize:'90x45', postSpacing:1200, bearerInset:150, waste:5, wasteLm:10, concreteBags:2, rise:175, going:290, oilCover:12, coats:2, cleanCover:80, screwsM2:30, bearerPly:2, breakEvery:5400, wallFix:850, maxOverhang:450};
+const DEFAULT_RULES = {joistSpacing:400, joistSize:'90x45', bearerSize:'90x45', postSpacing:1200, bearerInset:150, waste:5, wasteLm:10, concreteBags:2, rise:175, going:290, oilCover:12, coats:2, cleanCover:80, screwsM2:30, bearerPly:2, breakEvery:5400, wallFix:850, maxOverhang:450, balPost:1500};
 const DEFAULT_RATES = {markup:0, smallUnder:20, buildM2Small:200, buildM2:180, frameLm:0, fasciaLm:0, stepLm:180, balustradeLm:380, demoM2:45, skipBin:450, oilM2:25,
   washM2:8, sandM2:30, sandHeavyM2:42, consumM2:4, punchM2:6, rescrewM2:25, boardLm:30, stepResto:50, railLm:25, costHour:79};
 const RULE_TEXT = {joistSpacing:'Joist spacing (mm)', joistSize:'Joist size', bearerSize:'Bearer size', postSpacing:'Footing spacing along a bearer (mm)', bearerInset:'Joist overhang past the end bearer (mm)',
   waste:'Waste on boards sold by length (%)', wasteLm:'Waste on random length boards (%)', concreteBags:'Concrete bags per footing', rise:'Step rise (mm)', going:'Step going (mm)', oilCover:'Oil coverage (m² per litre per coat)', coats:'Coats of oil',
-  cleanCover:'Restoration: deck cleaner coverage (m² per 10L tin)', screwsM2:'Restoration: screws per m² for a full re-screw', bearerPly:'Boards per bearer (2 = double, e.g. 2 x 90 x 45)', breakEvery:'Longest board run before a breaker board goes in (mm)', wallFix:'Wall plate: mungo spacing into the house (mm)', maxOverhang:'Most the joists can hang past the outside bearer (mm)'};
+  cleanCover:'Restoration: deck cleaner coverage (m² per 10L tin)', screwsM2:'Restoration: screws per m² for a full re-screw', bearerPly:'Boards per bearer (2 = double, e.g. 2 x 90 x 45)', breakEvery:'Longest board run before a breaker board goes in (mm)', wallFix:'Wall plate: mungo spacing into the house (mm)', maxOverhang:'Most the joists can hang past the outside bearer (mm)', balPost:'Balustrade: most between posts (mm)'};
 const RATE_TEXT = {markup:'Markup on materials (%)', smallUnder:'Small deck is under this size (m²)', buildM2Small:'Build labour per m², small deck', buildM2:'Build labour per m², bigger deck', frameLm:'Picture frame labour per metre (0 = in the m² rate)', fasciaLm:'Fascia labour per metre (0 = in the m² rate)', stepLm:'Steps labour per metre of tread',
   balustradeLm:'Balustrade per metre (supply and install)', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m² (for the usual number of coats)',
   washM2:'Restoration: pressure wash and clean per m²', sandM2:'Restoration: sanding per m² (light weathering)', sandHeavyM2:'Restoration: sanding per m² (heavy, grey or cupped)',
@@ -1296,7 +1297,9 @@ function dzCalc(d){
   if (fw) lab('Picture frame border', Math.round(perim / 100) / 10, RT.frameLm, 'm');
   if (d.fascia && d.fascia !== 'none') lab('Fascia', Math.round(exposedLen / 100) / 10, RT.fasciaLm, 'm');
   lab('Steps', Math.round(stepLm * 10) / 10, RT.stepLm, 'm of tread');
-  lab('Balustrade, supply and install', +d.balustrade || 0, RT.balustradeLm, 'm');
+  const BR = balRuns(d), balM = BR.picked ? Math.round(BR.total / 100) / 10 : +d.balustrade || 0;
+  lab('Balustrade, supply and install', balM, RT.balustradeLm, 'm');
+  if ((+d.height || 0) >= 1000 && !balM) warn.push('The deck is ' + mm(d.height) + 'mm high. Over 1m off the ground it needs a balustrade (1m high, gaps under 125mm) under the building code. Tick the sides under Steps, balustrade, demo.');
   lab('Demolition and removal', +d.demo || 0, RT.demoM2, 'm²');
   lab('Skip bin', +d.skips || 0, RT.skipBin, 'bins');
   if (d.oil && bp.timber) lab('Oiling', Math.round(area * 10) / 10, RT.oilM2, 'm²');
@@ -1340,7 +1343,7 @@ function dzCalc(d){
     clear: clear, stirrup: stirrup, warn: warn, lines: L, labour: LB, matInc: matInc, matEx: matEx, matSell: matSell, labEx: labEx, subEx: subEx, total: total,
     boardLm: boardLm, resto: restoInfo, footCount: foot.length, bearerCount: bearers.filter(b => !b.wall).length, wallCount: bearers.filter(b => b.wall).length, mungos: mungos,
     bLines: bearers.map((b, i, all) => ({p: b.c - bb.y0, wall: !!b.wall, n: all.slice(0, i + 1).filter(x => !x.wall).length})), deckDepth: bb.h, span: span[1], maxOver: maxOver, bAuto: !Array.isArray(d.bearerPos), spanIssues: spanIssues, joistCount: joists.filter(j => !j.brk).length,
-    cuts: cuts, bLabel: bLabel, ply: ply, fRows: fRows, runLen: bb.w, longest: longest, brkAuto: brkAuto, breaks: breakers.map(b => b.p), boardW: bw, every: every,
+    balM: balM, bal: BR,     cuts: cuts, bLabel: bLabel, ply: ply, fRows: fRows, runLen: bb.w, longest: longest, brkAuto: brkAuto, breaks: breakers.map(b => b.p), boardW: bw, every: every,
     draw: {
       rows: rows.map(r => ({c: r.c, segs: r.segs})), swap: swap, back: back, x0: bb.x0, y0: bb.y0,
       breakers: breakers.map(b => ({x: b.x, p: b.p, segs: b.segs})),
@@ -1430,6 +1433,18 @@ function planSvg(d, g, o){
     if (o.dims !== false) { const m = [(st.a[0] + st.b[0]) / 2 + o2[0] * D / 2, (st.a[1] + st.b[1]) / 2 + o2[1] * D / 2]; let ang = Math.atan2(st.b[1] - st.a[1], st.b[0] - st.a[0]) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
       s += t(m[0], m[1], st.n + (st.n > 1 ? ' steps' : ' step') + ', ' + mm(st.w), ' fill="#1c2420" font-size="' + fs * 0.7 + '" transform="rotate(' + ang.toFixed(1) + ' ' + m[0] + ' ' + m[1] + ')"'); }
   });
+  // balustrade: a charcoal rail just inside the edge, a square at every post, length and post spacing written inside it
+  if (g.bal && g.bal.runs.length) {
+    const pz = Math.max(70, fs * 0.32);
+    g.bal.runs.forEach(r => {
+      s += '<line x1="' + r.a[0] + '" y1="' + r.a[1] + '" x2="' + r.b[0] + '" y2="' + r.b[1] + '" stroke="#3b3f42" stroke-width="' + sw * 5 + '" stroke-linecap="square"/>';
+      r.posts.forEach(p => { s += '<rect x="' + (p[0] - pz / 2) + '" y="' + (p[1] - pz / 2) + '" width="' + pz + '" height="' + pz + '" fill="#fff" stroke="#3b3f42" stroke-width="' + sw * 2.2 + '"/>'; });
+      if (o.dims !== false) {
+        const m = r.at((r.t0 + r.t1) / 2, 50 + fs * 1.05); let ang = Math.atan2(r.u[1], r.u[0]) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
+        s += t(m[0], m[1], 'Balustrade ' + mm(r.len) + ' · ' + r.posts.length + ' posts @ ' + mm(r.gap), ' fill="#3b3f42" font-weight="bold" font-size="' + fs * 0.62 + '" stroke="#fff" stroke-width="' + fs * 0.25 + '" paint-order="stroke" transform="rotate(' + ang.toFixed(1) + ' ' + m[0] + ' ' + m[1] + ')"');
+      }
+    });
+  }
   // outline, house edges and lengths
   const ccw = polyArea(d.pts) < 0;
   d.pts.forEach((p, i) => {
@@ -1562,7 +1577,7 @@ function overviewText(d, g){
   if (d.fascia === 'edge') bits.push('Fascia in matching ' + (g.bp.timber ? 'decking boards' : 'square edge boards') + ', ' + g.fRows + ' row' + pl(g.fRows) + ' high, to the exposed edges.');
   else if (d.fascia && d.fascia !== 'none') bits.push('Fascia to the exposed edges (' + (FASCIAS.find(f => f[0] === d.fascia) || ['', ''])[1].toLowerCase() + ').');
   const st = d.steps.filter(s => +s.w); if (st.length) bits.push(st.map(s => s.n + ' step' + pl(+s.n) + ' ' + (s.w / 1000).toFixed(1) + 'm wide').join(', ') + '.');
-  if (+d.balustrade) bits.push(d.balustrade + 'm of balustrade.');
+  if (g.balM) bits.push(g.balM + 'm of balustrade' + (g.bal && g.bal.picked ? ' along the open sides as drawn, posts no more than ' + mm(+rules().balPost || 1500) + 'mm apart' : '') + '.');
   if (+d.demo) bits.push('Demolition and removal of the existing deck (' + d.demo + ' m²).');
   if (+d.skips) bits.push(d.skips + ' skip bin' + pl(+d.skips) + ' for rubbish.');
   if (d.oil && g.bp.timber) bits.push('Deck oiled, ' + rules().coats + ' coats.');
@@ -1585,6 +1600,29 @@ function dzEdges(d){
     const side = out[1] > 0.7 ? 'Front' : out[1] < -0.7 ? 'Back' : out[0] > 0.7 ? 'Right' : out[0] < -0.7 ? 'Left' : 'Angled';
     return {i: i, a: a, b: b, len: len, inn: [nx, ny], out: out, house: d.house.indexOf(i) >= 0, label: side + ' side, ' + mm(len) + 'mm'};
   });
+}
+/* balustrade runs: on the sides picked (d.balSides), or if none are picked, the metres entered laid along the open sides.
+   Openings left for steps. Posts evenly spaced, no more than the post spacing rule apart. */
+function balRuns(d){
+  const E = dzEdges(d), SP = stepPlaces(d), R = rules(), maxGap = +R.balPost || 1500, picked = Array.isArray(d.balSides) && d.balSides.length;
+  let left = picked ? Infinity : (+d.balustrade || 0) * 1000; const runs = [];
+  E.filter(e => !e.house && (!picked || d.balSides.indexOf(e.i) >= 0)).forEach(e => {
+    if (left <= 0) return;
+    const u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len];
+    const gaps = SP.filter(s => s.edge === e.i).map(s => { const t0 = (s.a[0] - e.a[0]) * u[0] + (s.a[1] - e.a[1]) * u[1]; return [t0, t0 + s.w]; });
+    let spans = [[0, e.len]];
+    gaps.forEach(gp => { spans = spans.flatMap(sp => sp[1] <= gp[0] || sp[0] >= gp[1] ? [sp] : [[sp[0], gp[0]], [gp[1], sp[1]]].filter(x => x[1] - x[0] > 200)); });
+    spans.forEach(sp => {
+      if (left <= 0) return;
+      const t1 = Math.min(sp[1], sp[0] + left), len = t1 - sp[0]; left -= len; if (len < 100) return;
+      const at = (tt, inset) => [e.a[0] + u[0] * tt + e.inn[0] * inset, e.a[1] + u[1] * tt + e.inn[1] * inset];
+      const k = Math.max(1, Math.ceil((len - 100) / maxGap)), posts = [];
+      for (let i = 0; i <= k; i++) posts.push(sp[0] + 50 + (len - 100) * i / k);
+      runs.push({edge: e.i, t0: sp[0], t1: t1, len: len, u: u, inn: e.inn, out: e.out, a: at(sp[0], 50), b: at(t1, 50), posts: posts.map(tt => at(tt, 50)), ts: posts, gap: (len - 100) / k, at: at});
+    });
+  });
+  const uniq = new Set(); runs.forEach(r => r.posts.forEach(p => uniq.add(Math.round(p[0] / 10) + ',' + Math.round(p[1] / 10))));
+  return {runs: runs, total: runs.reduce((s, r) => s + r.len, 0), picked: !!picked, postCount: uniq.size};
 }
 /* where each set of steps sits: on its chosen side, centred */
 function stepPlaces(d){
@@ -1719,24 +1757,13 @@ function dzScene(d, g, mode){
     for (let k = 1; k <= s.n; k++) strip(e, s.out, (k - 1) * s.going + 20, k * s.going + 20, 0, h - k * rise, shadeHex(bp.col || '#9a4f2c', 0.97 - k * 0.03), 2, 1200);
   });
   // balustrade along the open sides, skipping steps, up to the metres entered
-  let left = (+d.balustrade || 0) * 1000;
-  if (left > 0) {
-    const glass = 'rgba(175,210,225,0.38)';
-    E.filter(e => !e.house).forEach(e => {
-      if (left <= 0) return;
-      const gaps = steps.filter(s => s.edge === e.i).map(s => { const u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len]; const t0 = (s.a[0] - e.a[0]) * u[0] + (s.a[1] - e.a[1]) * u[1]; return [t0, t0 + s.w]; });
-      let spans = [[60, e.len - 60]];
-      gaps.forEach(gp => { spans = spans.flatMap(sp => sp[1] <= gp[0] || sp[0] >= gp[1] ? [sp] : [[sp[0], gp[0] - 60], [gp[1] + 60, sp[1]]].filter(x => x[1] - x[0] > 200)); });
-      spans.forEach(sp => {
-        if (left <= 0) return;
-        const t1 = Math.min(sp[1], sp[0] + left); left -= t1 - sp[0];
-        const k = Math.max(1, Math.ceil((t1 - sp[0]) / 1600));
-        for (let i = 0; i <= k; i++) { const tt = sp[0] + (t1 - sp[0]) * i / k; strip(e, e.inn, 30, 80, h, h + 1000, '#3b3f42', 2, 0, null, tt - 25, tt + 25); }
-        strip(e, e.inn, 30, 80, h + 1000, h + 1040, '#3b3f42', 2, 1200, null, sp[0] - 25, t1 + 25);
-        strip(e, e.inn, 50, 60, h + 80, h + 980, glass, 2, 1200, {glass: 1}, sp[0] + 25, t1 - 25);
-      });
-    });
-  }
+  const BR = balRuns(d), glass = 'rgba(175,210,225,0.38)';
+  BR.runs.forEach(r => {
+    const e = E[r.edge], s0 = r.t0 + 25, s1 = r.t1 - 25;
+    r.ts.forEach(tt => strip(e, e.inn, 30, 80, h, h + 1000, '#3b3f42', 2, 0, null, tt - 25, tt + 25));
+    strip(e, e.inn, 30, 80, h + 1000, h + 1040, '#3b3f42', 2, 1200, null, s0, s1);
+    strip(e, e.inn, 50, 60, h + 80, h + 980, glass, 2, 1200, {glass: 1}, s0 + 50, s1 - 50);
+  });
   return F;
 }
 function dzCamDefault(d){
@@ -1900,7 +1927,11 @@ function renderDesign(){
         f('On which side', '<select data-dzstep="' + i + ':e">' + (() => { const sp = stepPlaces(d)[i], cur = sp ? sp.edge : -1; return dzEdges(d).filter(e => !e.house).map(e => '<option value="' + e.i + '"' + (e.i === cur ? ' selected' : '') + '>' + esc(e.label) + '</option>').join(''); })() + '</select>') +
         '<button type="button" class="btn small danger" data-act="dzDelStep" data-i="' + i + '">Remove</button></div>').join('') +
       '<button type="button" class="btn small" data-act="dzAddStep">+ Add steps</button>' +
-      '<div class="grid3" style="margin-top:12px">' + f('Balustrade (m)', num('balustrade', d.balustrade, 0.1)) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>') +
+      (() => { const picked = Array.isArray(d.balSides) && d.balSides.length, BR = balRuns(d);
+        return '<h3 style="margin:14px 0 4px">Balustrade</h3><p class="sub" style="margin:0 0 6px">Tick the sides it goes on. Openings are left for steps. Posts no more than ' + mm(+rules().balPost || 1500) + ' apart.</p><div class="edges">' +
+          dzEdges(d).filter(e => !e.house).map(e => '<label class="chip' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzbal="' + e.i + '"' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' checked' : '') + '> Side ' + (e.i + 1) + ': ' + esc(e.label) + '</label>').join('') + '</div>' +
+          (picked ? '<p class="sub" style="margin:6px 0 0"><b>' + (Math.round(BR.total / 100) / 10) + 'm</b> of balustrade, ' + BR.postCount + ' posts (corner posts shared).</p>' : ''); })() +
+      '<div class="grid3" style="margin-top:12px">' + (Array.isArray(d.balSides) && d.balSides.length ? '' : f('Or balustrade metres (placed for you)', num('balustrade', d.balustrade, 0.1))) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>') +
     '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced ex GST.</p>' +
       d.extras.map((x, i) => '<div class="grid3 rowin">' + f('What', '<input data-dzextra="' + i + ':desc" value="' + esc(x.desc) + '">') + f('Qty', '<input type="number" data-dzextra="' + i + ':qty" value="' + (x.qty || '') + '" step="any">') +
         f('Price each ($)', '<input type="number" data-dzextra="' + i + ':price" value="' + (x.price || '') + '" step="any">') + '<button type="button" class="btn small danger" data-act="dzDelExtra" data-i="' + i + '">Remove</button></div>').join('') +
@@ -2170,7 +2201,7 @@ function dzNew(leadId, kind){
 }
 function dzSet(d, key, val){
   if (key.indexOf('tpl.') === 0) {
-    const k = key.slice(4); d.tpl[k] = k === 'kind' ? val : +val;
+    const k = key.slice(4); d.tpl[k] = k === 'kind' ? val : +val; if (k === 'kind') d.balSides = null;
     if (d.tpl.kind !== 'custom') { d.pts = tplPoints(d.tpl); d.house = [0]; dzSel = -1; }
     touch(d); renderMain(); return;
   }
@@ -3314,8 +3345,8 @@ document.addEventListener('click', e => {
       }
       if (a === 'dzAutoBreak') d.breaks = null;
       if (a === 'dzMid') { const i = +b.dataset.ei, p = d.pts[i], q = d.pts[(i + 1) % d.pts.length]; d.pts.splice(i + 1, 0, [Math.round((p[0] + q[0]) / 100) * 50, Math.round((p[1] + q[1]) / 100) * 50]);
-        d.house = d.house.map(h => h > i ? h + 1 : h); if (d.house.indexOf(i) >= 0) d.house.push(i + 1); d.tpl.kind = 'custom'; dzSel = i + 1; }
-      if (a === 'dzDelCorner' && dzSel >= 0 && d.pts.length > 3) { const j = dzSel; d.pts.splice(j, 1); d.house = d.house.filter(h => h !== j).map(h => h > j ? h - 1 : h); d.tpl.kind = 'custom'; dzSel = -1; }
+        d.house = d.house.map(h => h > i ? h + 1 : h); if (d.house.indexOf(i) >= 0) d.house.push(i + 1); if (d.balSides) { d.balSides = d.balSides.map(h => h > i ? h + 1 : h); if (d.balSides.indexOf(i) >= 0) d.balSides.push(i + 1); } d.tpl.kind = 'custom'; dzSel = i + 1; }
+      if (a === 'dzDelCorner' && dzSel >= 0 && d.pts.length > 3) { const j = dzSel; d.pts.splice(j, 1); d.house = d.house.filter(h => h !== j).map(h => h > j ? h - 1 : h); if (d.balSides) { d.balSides = d.balSides.filter(h => h !== j).map(h => h > j ? h - 1 : h); if (!d.balSides.length) d.balSides = null; } d.tpl.kind = 'custom'; dzSel = -1; }
       if (a === 'dzAddStep') d.steps.push({w: 1800, n: 1});
       if (a === 'dzDelStep') d.steps.splice(+b.dataset.i, 1);
       if (a === 'dzAddExtra') d.extras.push({desc: '', qty: 1, price: 0});
@@ -3363,8 +3394,9 @@ document.addEventListener('change', e => {
   if (el.closest('#sheet')) return; // modal forms handle their own fields
   if (el.dataset.dzbreak != null || el.dataset.dzbear != null) { const d = curDesign(); if (d) { el.blur(); touch(d); dzRefresh(); } return; }
   if (el.dataset.dz) { const d = curDesign(); if (d) dzSet(d, el.dataset.dz, el.type === 'checkbox' ? el.checked : el.value); return; }
-  if (el.dataset.dzhouse != null || el.dataset.dzstep || el.dataset.dzextra) {
+  if (el.dataset.dzhouse != null || el.dataset.dzbal != null || el.dataset.dzstep || el.dataset.dzextra) {
     const d = curDesign(); if (!d) return;
+    if (el.dataset.dzbal != null) { const i = +el.dataset.dzbal; d.balSides = (d.balSides || []).filter(h => h !== i); if (el.checked) d.balSides.push(i); if (!d.balSides.length) d.balSides = null; touch(d); renderMain(); return; }
     if (el.dataset.dzhouse != null) { const i = +el.dataset.dzhouse; d.house = d.house.filter(h => h !== i); if (el.checked) d.house.push(i); el.closest('label').classList.toggle('on', el.checked); }
     if (el.dataset.dzstep) { const p = el.dataset.dzstep.split(':'); d.steps[+p[0]][p[1]] = +el.value || 0; }
     if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : +el.value || 0; }
