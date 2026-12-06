@@ -1235,7 +1235,7 @@ function dzCalc(d){
     const w = +s.w || 0, k = Math.max(1, +s.n || 1); if (!w) return;
     for (let i = 0; i < k; i++) { fieldPieces.push(w, w); edgePieces.push(w); } // two boards per tread and one on the riser
     stepBoards += k * 3; stepLm += w * k / 1000;
-    const len = Math.hypot(k * R.rise, k * R.going) + 300, cnt = Math.ceil(w / 450) + 1;
+    const SG = stepGeom(d, s), len = SG.sLen, cnt = SG.stringers; SG.issues.forEach(x => warn.push('Steps: ' + x));
     for (let i = 0; i < cnt; i++) stringers.push(len);
     treadCross += k * 2 * cnt; edgeScrews += k * cnt * 2;
   });
@@ -1448,7 +1448,11 @@ function planSvg(d, g, o){
     s += '<polygon points="' + c.map(p => p.join(',')).join(' ') + '" fill="' + (o.boards ? g.bp.col : '#f4efe4') + '" fill-opacity="0.85" stroke="#1c2420" stroke-width="' + sw * 1.5 + '"/>';
     for (let k = 1; k < st.n; k++) { const dd = k * st.going; s += '<line x1="' + (st.a[0] + o2[0] * dd) + '" y1="' + (st.a[1] + o2[1] * dd) + '" x2="' + (st.b[0] + o2[0] * dd) + '" y2="' + (st.b[1] + o2[1] * dd) + '" stroke="#1c2420" stroke-width="' + sw + '"/>'; }
     if (o.dims !== false) { const m = [(st.a[0] + st.b[0]) / 2 + o2[0] * D / 2, (st.a[1] + st.b[1]) / 2 + o2[1] * D / 2]; let ang = Math.atan2(st.b[1] - st.a[1], st.b[0] - st.a[0]) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
-      s += t(m[0], m[1], st.n + (st.n > 1 ? ' steps' : ' step') + ', ' + mm(st.w), ' fill="#1c2420" font-size="' + fs * 0.7 + '" transform="rotate(' + ang.toFixed(1) + ' ' + m[0] + ' ' + m[1] + ')"'); }
+      s += t(m[0], m[1], st.n + (st.n > 1 ? ' steps' : ' step') + ', ' + mm(st.w), ' fill="#1c2420" font-size="' + fs * 0.7 + '" transform="rotate(' + ang.toFixed(1) + ' ' + m[0] + ' ' + m[1] + ')"');
+      // where the steps sit: the gap to each corner, written just outside the deck edge beside the steps
+      [[st.t0, st.ea, st.a], [st.t1, st.b, st.eb]].forEach(q => { if (q[0] < fs * 1.6) return; const c = [(q[1][0] + q[2][0]) / 2 + o2[0] * fs * 0.8, (q[1][1] + q[2][1]) / 2 + o2[1] * fs * 0.8];
+        s += '<line x1="' + (q[1][0] + o2[0] * fs * 0.35) + '" y1="' + (q[1][1] + o2[1] * fs * 0.35) + '" x2="' + (q[2][0] + o2[0] * fs * 0.35) + '" y2="' + (q[2][1] + o2[1] * fs * 0.35) + '" stroke="#b4442c" stroke-width="' + sw + '"/>';
+        s += t(c[0], c[1], mm(q[0]), ' fill="#b4442c" font-weight="bold" font-size="' + fs * 0.65 + '" transform="rotate(' + ang.toFixed(1) + ' ' + c[0] + ' ' + c[1] + ')"'); }); }
   });
   // balustrade: a charcoal rail just inside the edge, a square at every post, length and post spacing written inside it
   if (g.bal && g.bal.runs.length) {
@@ -1663,10 +1667,79 @@ function stepPlaces(d){
     let e = s.e != null && E[s.e] && !E[s.e].house ? E[s.e] : longest;
     if (!e) return null;
     const w = Math.min(+s.w || 0, e.len), k = Math.max(1, +s.n || 1); if (!w) return null;
-    const u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len], t0 = (e.len - w) / 2;
+    const u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len], at = s.at != null && s.at !== '' && isFinite(+s.at) ? +s.at : null;
+    const t0 = at == null ? (e.len - w) / 2 : Math.max(0, Math.min(e.len - w, at));
     const a = [e.a[0] + u[0] * t0, e.a[1] + u[1] * t0], b = [a[0] + u[0] * w, a[1] + u[1] * w];
-    return {edge: e.i, a: a, b: b, out: e.out, n: k, going: R.going, w: w};
+    return {edge: e.i, a: a, b: b, out: e.out, n: k, going: R.going, w: w, t0: t0, t1: e.len - t0 - w, ea: e.a, eb: e.b, u: u, label: e.label, idx: d.steps.indexOf(s), centred: at == null};
   }).filter(Boolean);
+}
+/* one flight of steps: deck height split into equal risers, the going from the rules, stringers under the treads */
+function stepGeom(d, s){
+  const R = rules(), h = Math.max(0, +d.height || 0), n = Math.max(1, +s.n || 1), w = +s.w || 0;
+  const risers = n + 1, rise = h / risers, going = +R.going || 290, run = n * going;
+  const cnt = Math.max(2, Math.ceil(w / 450) + 1), sLen = Math.round(Math.hypot(run, n * rise) + 300);
+  const twoRG = 2 * rise + going, best = Math.max(1, Math.ceil(h / 190) - 1);
+  const issues = [];
+  if (rise > 190) issues.push('Each rise is ' + mm(rise) + 'mm, over the 190mm most. Use ' + best + ' step' + pl(best) + '.');
+  if (rise < 115) issues.push('Each rise is ' + mm(rise) + 'mm, under the 115mm least. Use fewer steps.');
+  if (going < 240 || going > 355) issues.push('The going of ' + mm(going) + 'mm is outside 240 to 355mm.');
+  if (twoRG < 550 || twoRG > 700) issues.push('2 x rise + going is ' + mm(twoRG) + 'mm, outside 550 to 700mm.');
+  return {h: h, n: n, w: w, risers: risers, rise: rise, going: going, run: run, stringers: cnt, sGap: (w - 45) / (cnt - 1), sLen: sLen, twoRG: twoRG, best: best, issues: issues};
+}
+function stepSideSvg(d, s, o){
+  o = o || {};
+  const G = stepGeom(d, s), h = G.h || 600, W = G.run + 2600, size = Math.max(W, h + 1400), fs = size / (o.print ? 34 : 28), sw = size / 900;
+  const Y = y => -y, x0 = -1400, vb = [x0, -(h + 700), W, h + 700 + 1100];
+  const t = (x, y, s2, extra) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="middle"' + (extra || '') + '>' + esc(s2) + '</text>';
+  const ln = (a, b, c, e, st) => '<line x1="' + a + '" y1="' + b + '" x2="' + c + '" y2="' + e + '" ' + st + '/>';
+  const halo = ' stroke="#fff" stroke-width="' + fs * 0.3 + '" paint-order="stroke"', board = '#b98a5e', ink = '#1c2420';
+  let v = '<svg class="plansvg" viewBox="' + vb.join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
+  // ground and the deck edge
+  v += '<rect x="' + x0 + '" y="0" width="' + W + '" height="' + fs * 0.8 + '" fill="#e9e3d6"/>' + ln(x0, 0, x0 + W, 0, 'stroke="#8a7b5c" stroke-width="' + sw * 2 + '"');
+  v += '<rect x="' + (x0 + 200) + '" y="' + Y(h) + '" width="' + (-x0 - 200) + '" height="40" fill="' + board + '"/>';
+  v += '<rect x="-300" y="' + Y(h - 40) + '" width="45" height="' + (h - 40) + '" fill="#d9c8a6" stroke="#9c8a63" stroke-width="' + sw + '"/>';
+  v += t(x0 + 600, Y(h) - fs * 0.9, 'Deck', ' fill="' + ink + '" font-weight="bold" font-size="' + fs * 0.8 + '"');
+  // stringer under the treads
+  v += '<polygon points="' + [[0, h - G.rise - 40], [G.run, 0], [G.run - 220, 0], [-45, h - G.rise - 260]].map(p => p[0] + ',' + Y(p[1])).join(' ') + '" fill="#e6d6b4" stroke="#9c8a63" stroke-width="' + sw + '"/>';
+  // treads and risers
+  for (let k = 1; k <= G.n; k++) {
+    const top = h - k * G.rise, xa = (k - 1) * G.going, xb = k * G.going;
+    v += '<rect x="' + (xa - 20) + '" y="' + Y(top) + '" width="' + (G.going + 20) + '" height="40" fill="' + board + '" stroke="#6b4a2b" stroke-width="' + sw * 0.8 + '"/>';
+    v += ln(xa, Y(top + G.rise), xa, Y(top), 'stroke="' + ink + '" stroke-width="' + sw * 2 + '"');
+  }
+  v += ln(G.run, Y(G.rise), G.run, 0, 'stroke="' + ink + '" stroke-width="' + sw * 2 + '"');
+  // rise chain on the right, going chain under the ground
+  const cx = G.run + 450;
+  v += ln(cx, 0, cx, Y(h), 'stroke="' + ink + '" stroke-width="' + sw * 1.2 + '"');
+  for (let k = 0; k <= G.risers; k++) v += ln(cx - fs * 0.35, Y(k * G.rise), cx + fs * 0.35, Y(k * G.rise), 'stroke="' + ink + '" stroke-width="' + sw * 1.6 + '"');
+  for (let k = 0; k < G.risers; k++) v += t(cx + fs * 0.55, Y((k + 0.5) * G.rise), mm(G.rise), ' fill="' + ink + '" font-weight="bold" font-size="' + fs * 0.7 + '" text-anchor="start"' + halo);
+  const tx = cx + fs * 3.6; v += ln(tx, 0, tx, Y(h), 'stroke="#2a64a8" stroke-width="' + sw * 1.2 + '"') + ln(tx - fs * 0.35, 0, tx + fs * 0.35, 0, 'stroke="#2a64a8" stroke-width="' + sw * 1.6 + '"') + ln(tx - fs * 0.35, Y(h), tx + fs * 0.35, Y(h), 'stroke="#2a64a8" stroke-width="' + sw * 1.6 + '"');
+  v += t(tx + fs * 0.5, Y(h / 2), mm(h) + ' total', ' fill="#2a64a8" font-weight="bold" font-size="' + fs * 0.7 + '" text-anchor="start"' + halo);
+  const gy = fs * 1.9;
+  v += ln(0, gy, G.run, gy, 'stroke="' + ink + '" stroke-width="' + sw * 1.2 + '"');
+  for (let k = 0; k <= G.n; k++) v += ln(k * G.going, gy - fs * 0.35, k * G.going, gy + fs * 0.35, 'stroke="' + ink + '" stroke-width="' + sw * 1.6 + '"');
+  for (let k = 0; k < G.n; k++) v += t((k + 0.5) * G.going, gy + fs * 0.85, mm(G.going), ' fill="' + ink + '" font-weight="bold" font-size="' + fs * 0.7 + '"');
+  v += t(G.run / 2, gy + fs * 2, mm(G.run) + ' out from the deck', ' fill="#2a64a8" font-weight="bold" font-size="' + fs * 0.7 + '"');
+  return v + '</svg>';
+}
+function stepTable(d, s, sp){
+  const G = stepGeom(d, s), R = rules();
+  const ok = x => x ? '<span style="color:#2f7a3b">OK</span>' : '<b style="color:#b4442c">Check</b>';
+  return '<div class="tablewrap" style="margin-top:8px"><table><tbody>' +
+    (sp ? '<tr><th>Where</th><td>' + esc(sp.label) + '. ' + mm(sp.t0) + 'mm from one corner, ' + mm(sp.t1) + 'mm from the other' + (sp.centred ? ' (centred)' : '') + '</td></tr>' : '') +
+    '<tr><th>Width</th><td>' + mm(G.w) + 'mm</td></tr>' +
+    '<tr><th>Rise</th><td>' + mm(G.h) + 'mm deck height in ' + G.risers + ' equal risers of <b>' + mm(G.rise) + 'mm</b> (the top one is the deck edge) ' + ok(G.rise >= 115 && G.rise <= 190) + '</td></tr>' +
+    '<tr><th>Going</th><td>' + G.n + ' tread' + pl(G.n) + ' of <b>' + mm(G.going) + 'mm</b>, ' + mm(G.run) + 'mm out from the deck ' + ok(G.going >= 240 && G.going <= 355) + '</td></tr>' +
+    '<tr><th>2R + G</th><td>' + mm(G.twoRG) + 'mm (550 to 700) ' + ok(G.twoRG >= 550 && G.twoRG <= 700) + '</td></tr>' +
+    '<tr><th>Stringers</th><td>' + G.stringers + ' x 190 x 45 H3, about ' + mm(G.sLen) + 'mm long, at ' + mm(G.sGap) + 'mm centres, on a pad or footing at the bottom</td></tr>' +
+    '<tr><th>Treads</th><td>2 boards per tread, ' + mm(G.w) + 'mm long, ' + (G.n * 2) + ' in all. Risers: one square edge board each.</td></tr>' +
+    (G.issues.length ? '<tr><th>Fix</th><td>' + G.issues.map(esc).join(' ') + '</td></tr>' : '') +
+    '</tbody></table></div>' + (G.h > 1000 ? '<p class="warnline">The deck is over 1m high: the stairs need a handrail and balustrade on any open side.</p>' : '');
+}
+function stepsHtml(d, g, o){
+  const SP = stepPlaces(d); if (!SP.length) return '<p class="empty">No steps in this design. Add them under Steps, balustrade, demo.</p>';
+  return SP.map((sp, i) => { const s = d.steps[sp.idx];
+    return '<h3 style="margin:' + (i ? '18px' : '0') + ' 0 4px">Steps ' + (i + 1) + ': ' + s.n + ' step' + pl(+s.n) + ', ' + mm(sp.w) + 'mm wide</h3>' + stepSideSvg(d, s, o) + stepTable(d, s, sp); }).join('');
 }
 function shadeHex(hex, f){
   const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * f))));
@@ -1973,6 +2046,7 @@ function renderDesign(){
   const tp = d.tpl, resto = d.kind === 'resto', redeck = d.kind === 'redeck', rs = d.resto;
   if ((resto || redeck) && (dzLayer === 'frame' || dzLayer === 'setout')) dzLayer = 'boards';
   if (d.drawing) dzLayer = 'shape';
+  if (dzLayer === 'steps' && (resto || redeck || !stepPlaces(d).length)) dzLayer = 'shape';
   const f = (label, html) => '<label>' + label + html + '</label>';
   const num = (k, v, step, extra) => '<input type="number" data-dz="' + k + '" value="' + (v === 0 ? 0 : (v || '')) + '" step="' + (step || 'any') + '" min="0"' + (extra || '') + '>';
   let h = '<div class="viewhead"><div><button type="button" class="linkbtn" data-act="dzBack">&lsaquo; All designs</button>' +
@@ -1980,7 +2054,7 @@ function renderDesign(){
     '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrint" data-kind="site">' + (resto || redeck ? 'Job sheet' : 'Site drawings') + '</button><button type="button" class="btn" data-act="dzPrint" data-kind="order">Materials list</button>' +
     '<button type="button" class="btn" data-act="dzPrint" data-kind="client">Client quote</button>' + (d.leadId ? '<button type="button" class="btn primary" data-act="dzUse">Use this price on the lead</button>' : '') + '</div></div>';
   h += '<div class="dz"><div class="dzplan"><div class="segbtn" style="margin-bottom:8px">' +
-    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['3d','3D']].filter(m => !(d.drawing && m[0] !== 'shape') && !((resto || redeck) && (m[0] === 'frame' || m[0] === 'setout'))).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['steps','Steps'],['3d','3D']].filter(m => !(d.drawing && m[0] !== 'shape') && !((resto || redeck) && (m[0] === 'frame' || m[0] === 'setout' || m[0] === 'steps')) && !(m[0] === 'steps' && !stepPlaces(d).length)).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
     '<div id="dzPlan"></div><p class="meta" id="dzHint"></p></div>';
   h += '<div class="dzside">' +
     '<section class="panel"><h2>Job type</h2><div class="seg">' + [['build','New deck build'],['redeck','Re-deck (new boards, existing frame)'],['resto','Deck restoration (sand and oil)']].map(k => '<label><input type="radio" name="dzkind" data-dz="kind" value="' + k[0] + '"' + (d.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div></section>' +
@@ -2026,7 +2100,8 @@ function renderDesign(){
       (d.house.length ? '<div class="checks"><label><input type="checkbox" data-dz="wallPlate"' + (d.wallPlate !== false ? ' checked' : '') + '> Wall plate on the house side instead of a bearer (M10 x 135 mungoes @ ' + mm(+R.wallFix || 850) + ')</label></div>' : '') +
       '<div id="dzBear">' + bearPanel(d, dzCalc(d)) + '</div></section>' +
     '<section class="panel"><h2>Steps, balustrade, demo</h2>' +
-      d.steps.map((s, i) => '<div class="grid3 rowin">' + f('Step width (mm)', '<input type="number" data-dzstep="' + i + ':w" value="' + (s.w || '') + '" step="10">') + f('Number of steps', '<input type="number" data-dzstep="' + i + ':n" value="' + (s.n || 1) + '" min="1">') +
+      d.steps.map((s, i) => '<div class="grid3 rowin">' + f('Step width (mm)', '<input type="number" data-dzstep="' + i + ':w" value="' + (s.w || '') + '" step="10">') + f('Number of steps <span class="meta">(' + stepGeom(d, s).best + ' suits ' + mm(d.height) + 'mm)</span>', '<input type="number" data-dzstep="' + i + ':n" value="' + (s.n || 1) + '" min="1">') +
+        f('From the corner (mm)', '<input type="number" data-dzstep="' + i + ':at" value="' + (s.at != null && s.at !== '' ? s.at : '') + '" step="10" min="0" placeholder="Centred">') +
         f('On which side', '<select data-dzstep="' + i + ':e">' + (() => { const sp = stepPlaces(d)[i], cur = sp ? sp.edge : -1; return dzEdges(d).filter(e => !e.house).map(e => '<option value="' + e.i + '"' + (e.i === cur ? ' selected' : '') + '>' + esc(e.label) + '</option>').join(''); })() + '</select>') +
         '<button type="button" class="btn small danger" data-act="dzDelStep" data-i="' + i + '">Remove</button></div>').join('') +
       '<button type="button" class="btn small" data-act="dzAddStep">+ Add steps</button>' +
@@ -2159,9 +2234,10 @@ function dzRefresh(){
       '<div class="d3bar"><div class="segbtn">' + [['finished','Finished deck'],['frame','Frame only']].map(m => '<button type="button" data-act="dz3mode" data-m="' + m[0] + '"' + (dz3mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
       '<button type="button" class="btn small" data-act="dz3reset">Reset view</button><button type="button" class="btn small" data-act="dz3save">Save picture</button></div>';
     dz3Bind(); dz3Draw();
-  } else if (plan && dzLayer === 'setout') plan.innerHTML = setoutSvg(d, g) + setoutTable(d, g);
+  } else if (plan && dzLayer === 'steps') plan.innerHTML = stepsHtml(d, g);
+  else if (plan && dzLayer === 'setout') plan.innerHTML = setoutSvg(d, g) + setoutTable(d, g);
   else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape', drag: dzLayer === 'frame'});
-  const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === 'setout' ? 'Numbered squares are footings. Measure from the red datum: Along the house wall, then Out square off it.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
+  const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === 'setout' ? 'Red lines are string lines through each row of stirrups. Spacings are to stirrup centres.' : dzLayer === 'steps' ? 'Side view of each set of steps: every rise and going, the stringers and a check against the building code.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
   const q = $('#dzQty'); if (q) q.innerHTML = dzQty(d, g);
   const ae = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
   const bk = $('#dzBrk'); if (bk && ae.dzbreak == null) bk.innerHTML = breakPanel(d, g);
@@ -2264,6 +2340,7 @@ function dzPrint(kind){
       '<div class="page">' + sheetHead('Framing plan', d) + planSvg(d, g, {frame: true, dims: true, print: true}) + sched + '<p class="meta">Builder\'s layout drawing, not an engineering design. All sizes in mm. Check on site before cutting.</p></div>' +
       (g.footCount ? '<div class="page">' + sheetHead('Footing set-out plan', d) + setoutSvg(d, g, {print: true}) + setoutTable(d, g) + '</div>' : '') +
       (g.cuts && g.cuts.length ? '<div class="page">' + sheetHead('Cutting list: joists and bearers', d) + cutListHtml(g, true) + '</div>' : '') +
+      (stepPlaces(d).length ? '<div class="page">' + sheetHead('Step layout', d) + stepsHtml(d, g, {print: true}) + '</div>' : '') +
       '<div class="page">' + sheetHead('Board layout', d) + planSvg(d, g, {boards: true, dims: true, print: true}) + boardsInfo + '</div>' +
       '<div class="page">' + sheetHead('3D views', d) + '<div class="two3"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
       '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div></div>');
@@ -3540,7 +3617,7 @@ document.addEventListener('change', e => {
     const d = curDesign(); if (!d) return;
     if (el.dataset.dzbal != null) { const i = +el.dataset.dzbal; d.balSides = (d.balSides || []).filter(h => h !== i); if (el.checked) d.balSides.push(i); if (!d.balSides.length) d.balSides = null; touch(d); renderMain(); return; }
     if (el.dataset.dzhouse != null) { const i = +el.dataset.dzhouse; d.house = d.house.filter(h => h !== i); if (el.checked) d.house.push(i); el.closest('label').classList.toggle('on', el.checked); }
-    if (el.dataset.dzstep) { const p = el.dataset.dzstep.split(':'); d.steps[+p[0]][p[1]] = +el.value || 0; }
+    if (el.dataset.dzstep) { const p = el.dataset.dzstep.split(':'); d.steps[+p[0]][p[1]] = p[1] === 'at' && el.value === '' ? null : +el.value || 0; }
     if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : +el.value || 0; }
     touch(d); dzRefresh(); return;
   }
