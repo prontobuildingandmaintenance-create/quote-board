@@ -385,7 +385,7 @@ function blankDesign(){
   return {id: uid(), leadId: '', name: 'New deck', created: today(), updated: today(),
     pts: [[0,0],[6000,0],[6000,4000],[0,4000]], house: [0], tpl: {kind: 'rect', L: 6, W: 4, a: 2, b: 1.5},
     board: 'merbau140rl', dir: 'h', frame: true, fascia: 'edge', fasciaRows: 0, breaks: null, height: 400, joist: '', bearer: '', bearerPly: '', wallPlate: true, bearerPos: null,
-    steps: [], balustrade: 0, balSides: null, demo: 0, skips: 0, oil: false, extras: [], overview: '',
+    steps: [], balustrade: 0, balSides: null, rdDemo: true, demo: 0, skips: 0, oil: false, extras: [], overview: '',
     kind: 'build', resto: {cond: 'light', wash: true, sand: true, punch: true, rescrew: false, replace: 0, steps: 0, rail: 0, coats: 0, oil: 'oil10'},
     act: {days: 0, crew: 2, hrs: 8, mat: 0, other: 0, notes: ''}};
 }
@@ -398,7 +398,7 @@ function normDesign(d){
   if (o.breaks != null && !Array.isArray(o.breaks)) o.breaks = null;
   if (o.bearerPos != null && !Array.isArray(o.bearerPos)) o.bearerPos = null;
   if (o.balSides != null && !Array.isArray(o.balSides)) o.balSides = null;
-  if (o.kind !== 'resto') o.kind = 'build';
+  if (o.kind !== 'resto' && o.kind !== 'redeck') o.kind = 'build';
   ['pts','house','steps','extras'].forEach(k => { if (!Array.isArray(o[k])) o[k] = blankDesign()[k]; });
   if (o.pts.length < 3) o.pts = blankDesign().pts;
   return o;
@@ -990,13 +990,13 @@ const FASCIAS = [['none','No fascia'],['edge','Square edge boards to match the d
 // Hyne T3 Green+ MGP10 deck joist table, maximum span in mm at 450 centres: [single span, continuous span]
 const JOIST_SPANS = {'90x35':[900,1500], '90x45':[1400,1800], '140x45':[2600,3000], '190x45':[3600,4100]};
 const DEFAULT_RULES = {joistSpacing:400, joistSize:'90x45', bearerSize:'90x45', postSpacing:1200, bearerInset:150, waste:5, wasteLm:10, concreteBags:2, rise:175, going:290, oilCover:12, coats:2, cleanCover:80, screwsM2:30, bearerPly:2, breakEvery:5400, wallFix:850, maxOverhang:450, balPost:1500};
-const DEFAULT_RATES = {markup:0, smallUnder:20, buildM2Small:200, buildM2:180, frameLm:0, fasciaLm:0, stepLm:180, balustradeLm:380, demoM2:45, skipBin:450, oilM2:25,
+const DEFAULT_RATES = {markup:0, smallUnder:20, buildM2Small:200, buildM2:180, frameLm:0, fasciaLm:0, stepLm:180, balustradeLm:380, redeckM2:90, redeckDemoM2:20, demoM2:45, skipBin:450, oilM2:25,
   washM2:8, sandM2:30, sandHeavyM2:42, consumM2:4, punchM2:6, rescrewM2:25, boardLm:30, stepResto:50, railLm:25, costHour:79};
 const RULE_TEXT = {joistSpacing:'Joist spacing (mm)', joistSize:'Joist size', bearerSize:'Bearer size', postSpacing:'Footing spacing along a bearer (mm)', bearerInset:'Joist overhang past the end bearer (mm)',
   waste:'Waste on boards sold by length (%)', wasteLm:'Waste on random length boards (%)', concreteBags:'Concrete bags per footing', rise:'Step rise (mm)', going:'Step going (mm)', oilCover:'Oil coverage (m² per litre per coat)', coats:'Coats of oil',
   cleanCover:'Restoration: deck cleaner coverage (m² per 10L tin)', screwsM2:'Restoration: screws per m² for a full re-screw', bearerPly:'Boards per bearer (2 = double, e.g. 2 x 90 x 45)', breakEvery:'Longest board run before a breaker board goes in (mm)', wallFix:'Wall plate: mungo spacing into the house (mm)', maxOverhang:'Most the joists can hang past the outside bearer (mm)', balPost:'Balustrade: most between posts (mm)'};
 const RATE_TEXT = {markup:'Markup on materials (%)', smallUnder:'Small deck is under this size (m²)', buildM2Small:'Build labour per m², small deck', buildM2:'Build labour per m², bigger deck', frameLm:'Picture frame labour per metre (0 = in the m² rate)', fasciaLm:'Fascia labour per metre (0 = in the m² rate)', stepLm:'Steps labour per metre of tread',
-  balustradeLm:'Balustrade per metre (supply and install)', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m² (for the usual number of coats)',
+  balustradeLm:'Balustrade per metre (supply and install)', redeckM2:'Re-deck: supply and install new boards on the existing frame, labour per m²', redeckDemoM2:'Re-deck: remove and dispose of old decking boards, per m²', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m² (for the usual number of coats)',
   washM2:'Restoration: pressure wash and clean per m²', sandM2:'Restoration: sanding per m² (light weathering)', sandHeavyM2:'Restoration: sanding per m² (heavy, grey or cupped)',
   consumM2:'Restoration: sanding discs and consumables per m²', punchM2:'Restoration: punch nails and fix loose boards per m²', rescrewM2:'Restoration: re-screw the whole deck per m²',
   boardLm:'Restoration: replace damaged boards, labour per metre', stepResto:'Restoration: sand and oil steps, per step', railLm:'Restoration: sand and oil handrail or balustrade, per metre',
@@ -1305,6 +1305,19 @@ function dzCalc(d){
   if (d.oil && bp.timber) lab('Oiling', Math.round(area * 10) / 10, RT.oilM2, 'm²');
   d.extras.forEach(x => lab(x.desc || 'Extra', +x.qty || 0, +x.price || 0, ''));
 
+  // ---- re-deck: new boards on the existing frame. Keep only the board materials, price the labour per m² ----
+  if (d.kind === 'redeck') {
+    const keep = L.filter(l => l.grp === 'Decking' || l.grp === 'Fascia' || l.grp === 'Finish'); L.length = 0; keep.forEach(l => L.push(l));
+    LB.length = 0; cuts.length = 0;
+    const kept = warn.filter(w => /board|breaker/i.test(w) && !/balustrade/i.test(w)); warn.length = 0; kept.forEach(w => warn.push(w));
+    const A = Math.round(area * 10) / 10;
+    lab('Supply and install ' + bp.name.replace(/, \d.*$/, '') + ' decking on the existing frame' + (fw ? ', picture frame' : '') + (d.fascia && d.fascia !== 'none' ? ' and fascia' : ''), A, RT.redeckM2, 'm²');
+    lab('Steps, new treads', Math.round(stepLm * 10) / 10, RT.stepLm, 'm of tread');
+    if (d.rdDemo !== false) lab('Remove and dispose of the old decking boards', A, RT.redeckDemoM2, 'm²');
+    lab('Skip bin', +d.skips || 0, RT.skipBin, 'bins');
+    if (d.oil && bp.timber) lab('Oiling', A, RT.oilM2, 'm²');
+    d.extras.forEach(x => lab(x.desc || 'Extra', +x.qty || 0, +x.price || 0, ''));
+  }
   // ---- deck restoration: replaces the build take-off and labour ----
   let restoInfo = null;
   if (d.kind === 'resto') {
@@ -1568,6 +1581,20 @@ function overviewText(d, g){
     if (+d.skips) b.push(d.skips + ' skip bin' + pl(+d.skips) + ' for rubbish.');
     d.extras.forEach(x => { if (x.desc) b.push(x.desc + '.'); });
     b.push('Please keep off the deck while the oil dries, usually 24 to 48 hours depending on the weather.');
+    return b.join(' ');
+  }
+  if (d.kind === 'redeck') {
+    const b = [];
+    if (d.rdDemo !== false) b.push('Remove the old decking boards from the existing ' + m2(g.area) + ' m² deck and take them away' + (+d.skips ? ' in ' + d.skips + ' skip bin' + pl(+d.skips) : '') + '.');
+    else if (+d.skips) b.push(d.skips + ' skip bin' + pl(+d.skips) + ' for rubbish.');
+    b.push('Supply and install new ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on the existing frame (' + m2(g.area) + ' m²).');
+    if (d.frame) b.push('Picture frame border around the deck.');
+    if (g.draw && g.draw.breakers.length) b.push(g.draw.breakers.length === 1 ? 'A breaker board across the deck so no board is joined end to end.' : g.draw.breakers.length + ' breaker boards across the deck so no board is joined end to end.');
+    if (d.fascia === 'edge') b.push('Fascia in matching ' + (g.bp.timber ? 'decking boards' : 'square edge boards') + ' to the exposed edges.');
+    else if (d.fascia && d.fascia !== 'none') b.push('Fascia to the exposed edges (' + (FASCIAS.find(f => f[0] === d.fascia) || ['', ''])[1].toLowerCase() + ').');
+    if (d.oil && g.bp.timber) b.push('Oil the new boards.');
+    d.extras.forEach(x => { if (x.desc) b.push(x.desc + '.'); });
+    b.push('The existing frame is reused. Once the old boards are up we check every joist; any rotten or damaged framing is shown to you and priced before we replace it.');
     return b.join(' ');
   }
   const bits = ['Supply and install a ' + m2(g.area) + ' m² deck in ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on a treated pine frame (' + g.jSize + ' joists at ' + rules().joistSpacing + 'mm centres on ' + (g.bLabel || g.bSize) + ' bearers) on concrete footings.'];
@@ -1858,11 +1885,11 @@ window.addEventListener('resize', () => { if (view === 'design' && dzLayer === '
 function renderDesigns(){
   const list = state.designs.slice().sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
   let h = '<div class="viewhead"><div><h1>Deck designs</h1><p class="sub" style="margin:0">Draw the deck, get the materials and the price, print the site drawings and the client quote.</p></div>' +
-    '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrices">Price list and rules</button><button type="button" class="btn" data-act="dzNewResto">+ New restoration</button><button type="button" class="btn primary" data-act="dzNew">+ New design</button></div></div>';
+    '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrices">Price list and rules</button><button type="button" class="btn" data-act="dzNewResto">+ New restoration</button><button type="button" class="btn" data-act="dzNewRedeck">+ New re-deck</button><button type="button" class="btn primary" data-act="dzNew">+ New design</button></div></div>';
   if (!list.length) return h + '<p class="empty">No designs yet. Start one here, or from a lead with <b>Design a deck</b>.</p>';
   return h + '<div class="list">' + list.map(x => {
     const l = x.leadId ? find(x.leadId) : null, g = dzCalc(x);
-    return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + (x.kind === 'resto' ? 'Restoration · ' : '') + (l ? esc(l.name) + ' · ' : '') + m2(g.area) + ' m² · ' + esc(g.bp.name.replace(/, \d.*$/, '')) + '</span>' +
+    return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + (x.kind === 'resto' ? 'Restoration · ' : x.kind === 'redeck' ? 'Re-deck · ' : '') + (l ? esc(l.name) + ' · ' : '') + m2(g.area) + ' m² · ' + esc(g.bp.name.replace(/, \d.*$/, '')) + '</span>' +
       '<span class="right"><b>' + cash(Math.round(g.subEx)) + '</b> ex GST · ' + nice(x.updated) + '</span></div>';
   }).join('') + '</div>';
 }
@@ -1874,19 +1901,19 @@ function renderDesign(){
   const leads = state.leads.filter(l => l.stage !== 'lost' || l.id === d.leadId).sort((a, b) => a.name.localeCompare(b.name)).map(l => [l.id, l.name + (l.suburb ? ', ' + l.suburb : '')]);
   const sizes = Object.keys(JOIST_SPANS).map(k => [k, k + (k === R.joistSize ? ' (your default)' : '')]);
   const bsizes = ['90x45','140x45','190x45'].map(k => [k, k + (k === R.bearerSize ? ' (your default)' : '')]);
-  const tp = d.tpl, resto = d.kind === 'resto', rs = d.resto;
-  if (resto && dzLayer === 'frame') dzLayer = 'boards';
+  const tp = d.tpl, resto = d.kind === 'resto', redeck = d.kind === 'redeck', rs = d.resto;
+  if ((resto || redeck) && (dzLayer === 'frame' || dzLayer === 'setout')) dzLayer = 'boards';
   const f = (label, html) => '<label>' + label + html + '</label>';
   const num = (k, v, step, extra) => '<input type="number" data-dz="' + k + '" value="' + (v === 0 ? 0 : (v || '')) + '" step="' + (step || 'any') + '" min="0"' + (extra || '') + '>';
   let h = '<div class="viewhead"><div><button type="button" class="linkbtn" data-act="dzBack">&lsaquo; All designs</button>' +
     '<h1 style="margin-top:4px"><input class="titlein" data-dz="name" value="' + esc(d.name) + '" aria-label="Design name"></h1></div>' +
-    '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrint" data-kind="site">' + (resto ? 'Job sheet' : 'Site drawings') + '</button><button type="button" class="btn" data-act="dzPrint" data-kind="order">Materials list</button>' +
+    '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrint" data-kind="site">' + (resto || redeck ? 'Job sheet' : 'Site drawings') + '</button><button type="button" class="btn" data-act="dzPrint" data-kind="order">Materials list</button>' +
     '<button type="button" class="btn" data-act="dzPrint" data-kind="client">Client quote</button>' + (d.leadId ? '<button type="button" class="btn primary" data-act="dzUse">Use this price on the lead</button>' : '') + '</div></div>';
   h += '<div class="dz"><div class="dzplan"><div class="segbtn" style="margin-bottom:8px">' +
-    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['3d','3D']].filter(m => !(resto && (m[0] === 'frame' || m[0] === 'setout'))).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+    [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['3d','3D']].filter(m => !((resto || redeck) && (m[0] === 'frame' || m[0] === 'setout'))).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
     '<div id="dzPlan"></div><p class="meta" id="dzHint"></p></div>';
   h += '<div class="dzside">' +
-    '<section class="panel"><h2>Job type</h2><div class="seg">' + [['build','New deck build'],['resto','Deck restoration (sand and oil)']].map(k => '<label><input type="radio" name="dzkind" data-dz="kind" value="' + k[0] + '"' + (d.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div></section>' +
+    '<section class="panel"><h2>Job type</h2><div class="seg">' + [['build','New deck build'],['redeck','Re-deck (new boards, existing frame)'],['resto','Deck restoration (sand and oil)']].map(k => '<label><input type="radio" name="dzkind" data-dz="kind" value="' + k[0] + '"' + (d.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div></section>' +
     '<section class="panel"><h2>Client</h2>' + f('', '<select data-dz="leadId"><option value="">Not linked to a lead</option>' + opt(d.leadId, leads) + '</select>') + '</section>' +
     '<section class="panel"><h2>Shape</h2><div class="seg">' + [['rect','Rectangle'],['L','L-shape'],['custom','Drawn by hand']].map(k => '<label><input type="radio" name="dzk" data-dz="tpl.kind" value="' + k[0] + '"' + (tp.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div>' +
       (tp.kind !== 'custom' ? '<div class="grid2">' + f('Length (m)', num('tpl.L', tp.L, 0.01)) + f('Width (m)', num('tpl.W', tp.W, 0.01)) +
@@ -1916,6 +1943,9 @@ function renderDesign(){
       '<div class="checks"><label><input type="checkbox" data-dz="frame"' + (d.frame ? ' checked' : '') + '> Picture frame border</label>' +
       '<label><input type="checkbox" data-dz="oil"' + (d.oil ? ' checked' : '') + '> Oil it (timber only)</label></div>' +
       '<div id="dzBrk">' + breakPanel(d, dzCalc(d)) + '</div></section>' +
+    (redeck ? '<section class="panel"><h2>Re-deck</h2><p class="sub">New boards on the existing frame. The frame, footings and steps stay as they are.</p>' +
+      '<div class="checks"><label><input type="checkbox" data-dz="rdDemo"' + (d.rdDemo !== false ? ' checked' : '') + '> Remove and dispose of the old decking boards</label></div>' +
+      '<div class="grid2">' + f('Skip bins', num('skips', d.skips, 1)) + f('Deck height (mm, for the 3D view)', num('height', d.height, 10)) + '</div></section>' :
     '<section class="panel"><h2>Frame</h2><div class="grid2">' + f('Deck height to top of boards (mm)', num('height', d.height, 10)) +
       f('Joists', '<select data-dz="joist"><option value="">Default (' + R.joistSize + ')</option>' + opt(d.joist, sizes) + '</select>') +
       f('Bearers', '<select data-dz="bearer"><option value="">Default (' + R.bearerSize + ')</option>' + opt(d.bearer, bsizes) + '</select>') +
@@ -1931,7 +1961,7 @@ function renderDesign(){
         return '<h3 style="margin:14px 0 4px">Balustrade</h3><p class="sub" style="margin:0 0 6px">Tick the sides it goes on. Openings are left for steps. Posts no more than ' + mm(+rules().balPost || 1500) + ' apart.</p><div class="edges">' +
           dzEdges(d).filter(e => !e.house).map(e => '<label class="chip' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzbal="' + e.i + '"' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' checked' : '') + '> Side ' + (e.i + 1) + ': ' + esc(e.label) + '</label>').join('') + '</div>' +
           (picked ? '<p class="sub" style="margin:6px 0 0"><b>' + (Math.round(BR.total / 100) / 10) + 'm</b> of balustrade, ' + BR.postCount + ' posts (corner posts shared).</p>' : ''); })() +
-      '<div class="grid3" style="margin-top:12px">' + (Array.isArray(d.balSides) && d.balSides.length ? '' : f('Or balustrade metres (placed for you)', num('balustrade', d.balustrade, 0.1))) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>') +
+      '<div class="grid3" style="margin-top:12px">' + (Array.isArray(d.balSides) && d.balSides.length ? '' : f('Or balustrade metres (placed for you)', num('balustrade', d.balustrade, 0.1))) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>')) +
     '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced ex GST.</p>' +
       d.extras.map((x, i) => '<div class="grid3 rowin">' + f('What', '<input data-dzextra="' + i + ':desc" value="' + esc(x.desc) + '">') + f('Qty', '<input type="number" data-dzextra="' + i + ':qty" value="' + (x.qty || '') + '" step="any">') +
         f('Price each ($)', '<input type="number" data-dzextra="' + i + ':price" value="' + (x.price || '') + '" step="any">') + '<button type="button" class="btn small danger" data-act="dzDelExtra" data-i="' + i + '">Remove</button></div>').join('') +
@@ -2018,6 +2048,8 @@ function dzQty(d, g){
   if (g.warn.length) h += g.warn.map(w => '<p class="warnline">' + esc(w) + '</p>').join('');
   if (g.resto) h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim) + 'mm around') + tile(g.resto.tins + ' x 10L', esc(g.resto.oilName), Math.ceil(g.resto.litres) + 'L for ' + g.resto.coats + ' coat' + pl(g.resto.coats)) +
     tile(g.resto.replace ? g.resto.replace + 'm' : 'None', 'Boards to replace', '') + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
+  else if (d.kind === 'redeck') h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim) + 'mm around') + tile(g.rows.length, 'Rows of boards', esc(g.bp.name.replace(/, \d.*$/, ''))) +
+    tile(g.draw.breakers.length || 'None', 'Breaker boards', 'longest run ' + mm(g.longest)) + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
   else h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim / 1000 * 1000) + 'mm around') + tile(g.joistCount + ' + rims', 'Joists ' + g.jSize, '@ ' + mm(g.jGap) + 'mm') +
     tile(g.bearerCount, 'Bearers ' + g.bLabel, 'max joist span ' + mm(g.spanUsed[1])) + tile(g.footCount, 'Footings', g.stirrup) + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
   h += '<div class="tablewrap"><table><thead><tr><th>Materials (Decking Perth, ex GST)</th><th>Qty</th><th></th><th>Each ex GST</th><th>Cost ex GST</th></tr></thead><tbody>' +
@@ -2141,6 +2173,13 @@ function dzPrint(kind){
       '<tr><th>Longest run</th><td>' + mm(Math.max.apply(null, g.runs.concat([0]))) + 'mm' + (g.bp.len && Math.max.apply(null, g.runs.concat([0])) > g.bp.len * 1000 ? ', longer than a ' + g.bp.len + 'm board, so join on a doubled joist' : '') + '</td></tr>' +
       '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + ' on the sides not against the house</td></tr>' +
       (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
+    if (d.kind === 'redeck') {
+      openSheet('Job sheet: ' + d.name,
+        '<div class="page">' + sheetHead('Re-deck: board layout', d) + '<p>' + esc(overviewText(d, g)) + '</p>' + planSvg(d, g, {boards: true, dims: true, print: true}) + boardsInfo +
+        '<p class="meta">Once the old boards are up, check every joist and mark any rotten or damaged framing on this plan before laying.' + (g.draw.breakers.length ? ' Breaker boards need a joist under each side: add one where the frame has none.' : '') + '</p></div>' +
+        '<div class="page">' + sheetHead('3D view', d) + '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div>');
+      return;
+    }
     openSheet('Site drawings: ' + d.name,
       '<div class="page">' + sheetHead('Framing plan', d) + planSvg(d, g, {frame: true, dims: true, print: true}) + sched + '<p class="meta">Builder\'s layout drawing, not an engineering design. All sizes in mm. Check on site before cutting.</p></div>' +
       (g.footCount ? '<div class="page">' + sheetHead('Footing set-out plan', d) + setoutSvg(d, g, {print: true}) + setoutTable(d, g) + '</div>' : '') +
@@ -2194,9 +2233,10 @@ function dzNew(leadId, kind){
   const d = blankDesign(); d.leadId = leadId || '';
   const l = leadId ? find(leadId) : null;
   if (kind === 'resto') { d.kind = 'resto'; d.name = 'Deck restoration'; d.frame = false; d.fascia = 'none'; d.height = 600; }
-  if (l) d.name = l.name + (kind === 'resto' ? ' deck restoration' : ' deck');
+  if (kind === 'redeck') { d.kind = 'redeck'; d.name = 'Re-deck'; d.skips = 1; d.height = 600; d.fascia = 'none'; }
+  if (l) d.name = l.name + (kind === 'resto' ? ' deck restoration' : kind === 'redeck' ? ' re-deck' : ' deck');
   state.designs.push(d); designId = d.id; dzSel = -1; dzLayer = 'shape';
-  if (l) logIt(l, kind === 'resto' ? 'Deck restoration quote started' : 'Deck design started', false);
+  if (l) logIt(l, kind === 'resto' ? 'Deck restoration quote started' : kind === 'redeck' ? 'Re-deck quote started' : 'Deck design started', false);
   save(); view = 'design'; render(); window.scrollTo(0, 0);
 }
 function dzSet(d, key, val){
@@ -2219,7 +2259,7 @@ function dzSet(d, key, val){
   d[key] = val;
   touch(d);
   if (key === 'name') return;
-  if (key === 'kind') { if (val === 'resto' && dzLayer === 'frame') dzLayer = 'boards'; renderMain(); return; }
+  if (key === 'kind') { if (val !== 'build' && (dzLayer === 'frame' || dzLayer === 'setout')) dzLayer = 'boards'; if (val === 'redeck' && !d.skips) d.skips = 1; renderMain(); return; }
   if (key === 'dir') { d.breaks = null; d.bearerPos = null; renderMain(); return; }
   if (key === 'fascia') { renderMain(); return; }
   if (key === 'leadId') { renderMain(); return; }
@@ -2758,7 +2798,7 @@ function detailModal(l){
   const b = [];
   if (l.stage === 'new') { b.push(['quote','Quote sent']); b.push(['visit', l.siteVisit ? 'Move site visit' : 'Book site visit']); b.push(['lost','Not going ahead']); }
   if (l.stage === 'quoted') { b.push(['followed','Followed up today']); b.push(['snooze','Push back']); b.push(['won','Won']); b.push(['lost','Lost']); }
-  if (l.stage !== 'lost') b.push(['design','Design a deck'], ['resto','Deck restoration']);
+  if (l.stage !== 'lost') b.push(['design','Design a deck'], ['redeck','Re-deck'], ['resto','Deck restoration']);
   if (l.stage === 'won' && !l.job.done) b.push(['cal','Put on the calendar']);
   const dzs = state.designs.filter(x => x.leadId === l.id);
   const dzBits = !dzs.length ? '' : '<h3>Deck designs</h3><ul class="history">' + dzs.map(x => '<li><span>' + nice(x.updated) + '</span><button type="button" class="linkbtn" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</button> ' + cash(dzCalc(x).total) + '</li>').join('') + '</ul>';
@@ -2820,6 +2860,7 @@ function detailAction(a, l){
   if (a === 'followed') return followed(l);
   if (a === 'design') return dzNew(l.id);
   if (a === 'resto') return dzNew(l.id, 'resto');
+  if (a === 'redeck') return dzNew(l.id, 'redeck');
   if (a === 'cal') return calModal({leadId: l.id, date: l.job.startDate && l.job.startDate >= today() ? l.job.startDate : today()});
   render();
 }
@@ -3308,6 +3349,7 @@ document.addEventListener('click', e => {
     case 'taskDone': { const x = state.tasks.find(y => y.id === b.dataset.task); if (!x) break; snap(); x.done = !x.done; x.doneDate = x.done ? today() : ''; commit(x.done ? 'Done: ' + x.text : 'Back on the list.'); } break;
     case 'dzNew': dzNew(''); break;
     case 'dzNewResto': dzNew('', 'resto'); break;
+    case 'dzNewRedeck': dzNew('', 'redeck'); break;
     case 'dzOpen': designId = b.dataset.dz; dzSel = -1; view = 'design'; closeModal(); render(); window.scrollTo(0, 0); break;
     case 'dzBack': view = 'designs'; render(); window.scrollTo(0, 0); break;
     case 'dzPrices': view = 'prices'; render(); window.scrollTo(0, 0); break;
