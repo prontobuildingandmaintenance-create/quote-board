@@ -131,6 +131,8 @@ th{background:#f7f8f6;font-size:12px;color:var(--muted);font-weight:600}
 tr[data-act]{cursor:pointer}
 tbody tr:hover{background:#fafbf9}
 td.c,th.c{text-align:center}
+.cutgrid{display:grid;grid-template-columns:1fr 1.3fr;gap:10px;align-items:start}@media(max-width:700px){.cutgrid{grid-template-columns:1fr}}
+.cuttab td,.cuttab th{padding:4px 8px}
 .acttab td:first-child{white-space:normal}
 .brkrow{display:flex;gap:10px;align-items:flex-end;margin-bottom:6px}.brkrow label{flex:1}.brkrow input[type=range]{width:100%;padding:0;accent-color:#b4442c}
 .acttab td:last-child{text-align:right;vertical-align:top}
@@ -1059,18 +1061,48 @@ function erodedCut(P, horiz, c, r){
 }
 // cut a list of pieces (mm) from stock lengths (mm), reusing offcuts. lap = overlap where a piece is longer than any stock
 function packPieces(pieces, stock, lap){
+  const out = {}; cutPlan(pieces, stock, lap).forEach(b => { out[b.L] = (out[b.L] || 0) + 1; }); return out;
+}
+// the same packing, keeping which piece comes out of which length. A piece is a number or {len, label}.
+// Longest pieces first, each from the tightest offcut that fits (offcuts under 300 are scrap), else a new length.
+function cutPlan(pieces, stock, lap){
   stock = stock.slice().sort((a, b) => a - b);
-  const max = stock[stock.length - 1], list = [], out = {}, offcuts = [];
-  pieces.forEach(p => { p = Math.round(p); while (p > max) { list.push(max); p -= max - (lap || 0); } if (p > 20) list.push(p); });
-  list.sort((a, b) => b - a).forEach(p => {
-    let best = -1;
-    offcuts.forEach((o, i) => { if (o >= p && (best < 0 || o < offcuts[best])) best = i; });
-    if (best >= 0) { offcuts[best] -= p + 5; return; }
-    const L = stock.find(s => s >= p) || max;
-    out[L] = (out[L] || 0) + 1;
-    if (L - p - 5 >= 300) offcuts.push(L - p - 5);
+  const max = stock[stock.length - 1], list = [], boards = [];
+  pieces.forEach(pc => {
+    const lab = pc && typeof pc === 'object' ? pc.label : ''; let p = Math.round(pc && typeof pc === 'object' ? pc.len : pc), join = 0;
+    if (p > max) { // too long for one length: split into even pieces, each join overlapping by lap
+      const n = Math.ceil((p - (lap || 0)) / (max - (lap || 0))), each = Math.ceil((p + (n - 1) * (lap || 0)) / n);
+      for (let i = 0; i < n; i++) list.push({len: each, label: lab, join: lap ? 2 : 1});
+    } else if (p > 20) list.push({len: p, label: lab, join: join});
   });
-  return out;
+  list.sort((a, b) => b.len - a.len).forEach(pc => {
+    let best = -1;
+    boards.forEach((b, i) => { if (b.reuse && b.left >= pc.len && (best < 0 || b.left < boards[best].left)) best = i; });
+    if (best >= 0) { const b = boards[best]; b.cuts.push(pc); b.left -= pc.len + 5; return; }
+    const L = stock.find(s => s >= pc.len) || max;
+    boards.push({L: L, cuts: [pc], left: L - pc.len - 5, reuse: L - pc.len - 5 >= 300});
+  });
+  boards.forEach(b => { b.left = Math.max(0, b.left); });
+  return boards;
+}
+/* cutting list for the frame: what to cut, and which lengths to cut it from */
+function cutListHtml(g, print){
+  if (!g.cuts || !g.cuts.length) return '';
+  let h = '';
+  g.cuts.forEach(c => {
+    const pcs = {}; c.boards.forEach(b => b.cuts.forEach(p => { const k = p.len + '|' + p.label + '|' + p.join; pcs[k] = pcs[k] || {len: p.len, label: p.label, join: p.join, n: 0}; pcs[k].n++; }));
+    const pl = Object.values(pcs).sort((a, b) => b.len - a.len || a.label.localeCompare(b.label));
+    const pat = {}; c.boards.forEach(b => { const cs = b.cuts.map(p => p.len); const k = b.L + '|' + cs.join(','); pat[k] = pat[k] || {L: b.L, cs: cs, left: b.left, n: 0}; pat[k].n++; });
+    const pt = Object.values(pat).sort((a, b) => b.L - a.L || b.cs[0] - a.cs[0]);
+    const stockN = {}; c.boards.forEach(b => { stockN[b.L] = (stockN[b.L] || 0) + 1; });
+    h += '<h3 style="margin:14px 0 2px">' + esc(c.role) + '</h3><p class="meta" style="margin:0 0 6px">' + esc(c.name) + ' · buy ' +
+      Object.keys(stockN).sort((a, b) => b - a).map(L => stockN[L] + ' x ' + (L / 1000).toFixed(1) + 'm').join(', ') + '</p>';
+    h += '<div class="cutgrid"><div class="tablewrap"><table class="cuttab"><thead><tr><th>Qty</th><th>Cut to</th><th>For</th></tr></thead><tbody>' +
+      pl.map(p => '<tr><td><b>' + p.n + '</b></td><td><b>' + mm(p.len) + '</b></td><td>' + esc(p.label) + (p.join ? ' <span class="meta">(' + (p.join === 2 ? 'joined, lapped 300 over a bearer' : /wall plate/i.test(p.label) ? 'joined end to end, a mungo each side of the join' : 'joined end to end over a footing') + ')</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>' +
+      '<div class="tablewrap"><table class="cuttab"><thead><tr><th>Qty</th><th>From a</th><th>Cut</th><th>Offcut</th></tr></thead><tbody>' +
+      pt.map(p => '<tr><td><b>' + p.n + '</b></td><td>' + (p.L / 1000).toFixed(1) + 'm</td><td>' + p.cs.map(mm).join(' + ') + '</td><td class="meta">' + (p.left >= 20 ? mm(p.left) : '-') + '</td></tr>').join('') + '</tbody></table></div></div>';
+  });
+  return h + '<p class="meta" style="margin-top:6px">Lengths in mm, edge to edge as drawn, allowing 5mm per saw cut. Where joists sit between rim joists, take the rim thickness off each end. Check on site before cutting.</p>';
 }
 
 // where breaker boards go by default: one every 5.4m (your setting) measured from the start edge of the deck,
@@ -1157,7 +1189,7 @@ function dzCalc(d){
     if (c.wall) {
       const segs = cutAt(P, true, y).filter(s => s[1] - s[0] > 100); if (!segs.length) return;
       const b = {c: y, segs: segs, posts: [], wall: 1, fix: 0};
-      segs.forEach(s => { const len = s[1] - s[0], k = Math.max(2, Math.ceil(len / (+R.wallFix || 850)) + 1); b.fix += k; b.each = len / (k - 1); wallPieces.push(len); });
+      segs.forEach(s => { const len = s[1] - s[0], k = Math.max(2, Math.ceil(len / (+R.wallFix || 850)) + 1); b.fix += k; b.each = len / (k - 1); wallPieces.push({len: len, label: 'Wall plate'}); });
       mungos += b.fix; bearers.push(b); return;
     }
     const segs = cutAt(P, true, y).map(s => [s[0] + inset, s[1] - inset]).filter(s => s[1] - s[0] > 100);
@@ -1179,10 +1211,13 @@ function dzCalc(d){
 
   // ---- materials ----
   const L = [];
+  const cuts = [];
   const add = (grp, k, name, qty, each, unit) => { if (qty > 0) L.push({grp: grp, k: k, name: name, qty: qty, each: each, unit: unit || '', cost: qty * each}); };
   const addPieces = (grp, k, pieces, lap, role) => {
     const p = prod(k), lens = Object.keys(p.lengths).map(Number);
-    const out = packPieces(pieces, lens.map(x => Math.round(x * 1000)), lap);
+    const plan = cutPlan(pieces, lens.map(x => Math.round(x * 1000)), lap), out = {};
+    plan.forEach(b => { out[b.L] = (out[b.L] || 0) + 1; });
+    if (grp === 'Frame' && plan.length) cuts.push({role: role || p.name, name: p.name, boards: plan});
     Object.keys(out).sort((a, b) => a - b).forEach(mmL => { const len = (+mmL / 1000).toFixed(1); add(grp, k, (role ? role + ': ' : '') + p.name + ', ' + len + 'm', out[mmL], priceOf(k, len), 'lengths'); });
   };
   // boards. Grooved boards go in the field (and step treads) on hidden clips. Composite ranges also come as square edge
@@ -1223,15 +1258,15 @@ function dzCalc(d){
     add('Decking', bp.fix, fx.name, Math.ceil(crossings * bp.per / fx.pack), priceOf(bp.fix), fx.unit);
   }
   // frame
-  const jPieces = []; joists.forEach(j => j.segs.forEach(s => jPieces.push(s[1] - s[0])));
-  edges.forEach(e => jPieces.push(e.len)); // rim joists all round
-  if (fw) edges.forEach(e => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push(e.len); }); // doubled joists where the field boards stop
+  const jPieces = []; joists.forEach(j => j.segs.forEach(s => jPieces.push({len: s[1] - s[0], label: j.brk ? 'Joist each side of a breaker' : 'Joist'})));
+  edges.forEach((e, i) => jPieces.push({len: e.len, label: 'Rim joist, side ' + (i + 1)})); // rim joists all round
+  if (fw) edges.forEach((e, i) => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push({len: e.len, label: 'Double joist inside side ' + (i + 1)}); }); // doubled joists where the field boards stop
   addPieces('Frame', 'pine' + jSize, jPieces, 300, 'Joists');
-  const bPieces = []; bearers.filter(b => !b.wall).forEach(b => b.segs.forEach(s => { for (let i = 0; i < ply; i++) bPieces.push(s[1] - s[0]); }));
+  const bPieces = []; bearers.filter(b => !b.wall).forEach((b, bi) => b.segs.forEach(s => { for (let i = 0; i < ply; i++) bPieces.push({len: s[1] - s[0], label: 'Bearer B' + (bi + 1)}); }));
   addPieces('Frame', 'pine' + bSize, bPieces, 0, 'Bearers (' + (ply > 1 ? ply + ' boards each' : 'single') + ')');
   if (wallPieces.length) { addPieces('Frame', 'pine' + bSize, wallPieces, 0, 'Wall plate'); add('Frame', 'mungo135', prod('mungo135').name, mungos, priceOf('mungo135'), 'each'); }
   if (stringers.length) addPieces('Frame', 'pine190x45', stringers, 0, 'Stringers');
-  const jLm = jPieces.reduce((s, p) => s + p, 0) / 1000;
+  const jLm = jPieces.reduce((s, p) => s + p.len, 0) / 1000;
   add('Frame', 'tripleGrip', prod('tripleGrip').name, Math.ceil(jb / 50), priceOf('tripleGrip'), 'boxes');
   add('Frame', 'tape', prod('tape').name, Math.ceil(jLm / 20), priceOf('tape'), 'rolls');
   // footings
@@ -1305,7 +1340,7 @@ function dzCalc(d){
     clear: clear, stirrup: stirrup, warn: warn, lines: L, labour: LB, matInc: matInc, matEx: matEx, matSell: matSell, labEx: labEx, subEx: subEx, total: total,
     boardLm: boardLm, resto: restoInfo, footCount: foot.length, bearerCount: bearers.filter(b => !b.wall).length, wallCount: bearers.filter(b => b.wall).length, mungos: mungos,
     bLines: bearers.map((b, i, all) => ({p: b.c - bb.y0, wall: !!b.wall, n: all.slice(0, i + 1).filter(x => !x.wall).length})), deckDepth: bb.h, span: span[1], maxOver: maxOver, bAuto: !Array.isArray(d.bearerPos), spanIssues: spanIssues, joistCount: joists.filter(j => !j.brk).length,
-    bLabel: bLabel, ply: ply, fRows: fRows, runLen: bb.w, longest: longest, brkAuto: brkAuto, breaks: breakers.map(b => b.p), boardW: bw, every: every,
+    cuts: cuts, bLabel: bLabel, ply: ply, fRows: fRows, runLen: bb.w, longest: longest, brkAuto: brkAuto, breaks: breakers.map(b => b.p), boardW: bw, every: every,
     draw: {
       rows: rows.map(r => ({c: r.c, segs: r.segs})), swap: swap, back: back, x0: bb.x0, y0: bb.y0,
       breakers: breakers.map(b => ({x: b.x, p: b.p, segs: b.segs})),
@@ -1956,7 +1991,8 @@ function dzQty(d, g){
     tile(g.bearerCount, 'Bearers ' + g.bLabel, 'max joist span ' + mm(g.spanUsed[1])) + tile(g.footCount, 'Footings', g.stirrup) + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
   h += '<div class="tablewrap"><table><thead><tr><th>Materials (Decking Perth, ex GST)</th><th>Qty</th><th></th><th>Each ex GST</th><th>Cost ex GST</th></tr></thead><tbody>' +
     g.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(Math.round(l.each / (1 + GST_RATE) * 100) / 100) + '</td><td>' + cash(Math.round(l.cost / (1 + GST_RATE) * 100) / 100) + '</td></tr>').join('') +
-    '<tr><td colspan="4"><b>Materials cost ex GST</b> <span class="meta">(' + cash(Math.round(g.matInc)) + ' inc GST at the counter)' + (+R.markup ? ', plus ' + R.markup + '% markup on the quote' : '') + '</span></td><td><b>' + cash(Math.round(g.matEx)) + '</b></td></tr></tbody></table></div>';
+    '<tr><td colspan="4"><b>Materials cost ex GST</b> <span class="meta">(' + cash(Math.round(g.matInc)) + ' inc GST at the counter)' + (+R.markup ? ', plus ' + R.markup + '% markup on the quote' : '') + '</span></td><td><b>' + cash(Math.round(g.matEx)) + '</b></td></tr></tbody></table></div>' +
+    (g.cuts && g.cuts.length ? '<details class="cutdet" style="margin-top:10px"><summary><b>Cutting list: joists and bearers</b></summary>' + cutListHtml(g) + '</details>' : '');
   h += '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Labour and other items (ex GST)</th><th>Qty</th><th></th><th>Rate</th><th>Total</th></tr></thead><tbody>' +
     (g.labour.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(l.rate) + '</td><td>' + cash(Math.round(l.total)) + '</td></tr>').join('') || '<tr><td colspan="5" class="meta">No labour rates set.</td></tr>') +
     '</tbody></table></div>';
@@ -2077,6 +2113,7 @@ function dzPrint(kind){
     openSheet('Site drawings: ' + d.name,
       '<div class="page">' + sheetHead('Framing plan', d) + planSvg(d, g, {frame: true, dims: true, print: true}) + sched + '<p class="meta">Builder\'s layout drawing, not an engineering design. All sizes in mm. Check on site before cutting.</p></div>' +
       (g.footCount ? '<div class="page">' + sheetHead('Footing set-out plan', d) + setoutSvg(d, g, {print: true}) + setoutTable(d, g) + '</div>' : '') +
+      (g.cuts && g.cuts.length ? '<div class="page">' + sheetHead('Cutting list: joists and bearers', d) + cutListHtml(g, true) + '</div>' : '') +
       '<div class="page">' + sheetHead('Board layout', d) + planSvg(d, g, {boards: true, dims: true, print: true}) + boardsInfo + '</div>' +
       '<div class="page">' + sheetHead('3D views', d) + '<div class="two3"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
       '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div></div>');
