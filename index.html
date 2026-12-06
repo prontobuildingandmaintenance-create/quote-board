@@ -2111,7 +2111,10 @@ function shareModal(d){
   const sms = 'sms:' + (l && l.phone ? l.phone.replace(/\s+/g, '') : '') + '?&body=' + encodeURIComponent(msg);
   const mail = 'mailto:' + (l && l.email ? l.email : '') + '?subject=' + encodeURIComponent('Your deck quote') + '&body=' + encodeURIComponent(msg);
   openModal(head('Online quote for the client') +
-    (s.accepted ? '<p class="warnline" style="background:#e7f4ea;color:#1c5a2e">Accepted on ' + esc(s.accepted.at) + ': ' + esc(s.accepted.name) + '.</p>' : '') +
+    (s.accepted ? '<p class="warnline" style="background:#e7f4ea;color:#1c5a2e">Accepted on ' + esc(s.accepted.at) + ': ' + esc(s.accepted.name) + '.' +
+      (s.depositClaimed ? ' Client says the deposit was sent on ' + esc(s.depositClaimed) + ', ref ' + depositRef(s.id) + '.' : ' Deposit not sent yet.') + '</p>' : '') +
+    ((B.bank || '').trim() ? '' : '<p class="warnline">No payment details yet, so the client won\'t see a Pay deposit button. Add them in Settings, under Business details for quotes and drawings, in the Payment details box.</p>') +
+    '<p class="meta">Deposit reference for this quote: <b>' + depositRef(s.id) + '</b></p>' +
     '<p>Made on ' + esc(s.at) + ', works until ' + esc(s.exp) + '. Boards: ' + s.opts.map(o => esc(o.name) + ' ' + cash(Math.round(o.ex * (1 + GST_RATE)))).join(', ') + ' inc GST.' +
       (nX ? ' Optional extras: ' + s.extras.map(e => esc(e.name) + ' + ' + cash(Math.round(e.ex * (1 + GST_RATE)))).join(', ') + '.' : '') + '</p>' +
     '<label>Link<input type="text" readonly value="' + esc(link) + '" id="dzShareLink"></label>' +
@@ -2130,6 +2133,25 @@ function applyChoice(r, boardId, keys){
     x.extras = x.extras.filter(e => !e.opt || has('x' + e.id)); x.extras.forEach(e => { e.opt = false; });
     x.optOil = x.optBal = x.optSteps = false; x.updated = today();
   });
+}
+function depositRef(id){ return 'DECK-' + String(id).slice(0, 6).toUpperCase(); }
+/* the client pressed "I've sent the deposit": note it, and add a task to check the bank */
+async function pullDeposits(token){
+  if (editing()) return;
+  const rows = await sbFetch('/rest/v1/shared_quotes?select=id,design_id,lead_id,choice,deposit_claimed_at,opts:data->options&deposit_claimed_at=not.is.null&deposit_applied_at=is.null', null, token);
+  if (!rows || !rows.length) return;
+  rows.forEach(row => {
+    const ch = row.choice || {}, o = (row.opts || []).find(x => x.id === ch.option);
+    const X = o ? (o.extras || []).filter(e => (ch.extras || []).indexOf(e.key) >= 0) : [];
+    const ex = o ? o.ex + X.reduce((s, e) => s + e.ex, 0) : 0, dep = Math.round(Math.round(ex * 0.5) * (1 + GST_RATE)), ref = depositRef(row.id);
+    const l = row.lead_id ? find(row.lead_id) : null, d = state.designs.find(x => x.id === row.design_id);
+    if (d) { const r = levelRoot(d); if (r.share && r.share.id === row.id) r.share.depositClaimed = String(row.deposit_claimed_at).slice(0, 10); }
+    if (l) logIt(l, 'Client says the deposit is sent: ' + money(dep) + ' by bank transfer, ref ' + ref + '. Check it has landed.', false);
+    state.tasks.push(normTask({text: 'Check ' + (l ? first(l) + '\'s' : 'the') + ' deposit has landed: ' + money(dep) + ', ref ' + ref, date: today(), time: '', kind: 'task', leadId: l ? l.id : '', created: new Date().toISOString()}));
+    toast((l ? first(l) : 'A client') + ' says the deposit is sent: ' + money(dep) + ', ref ' + ref + '. A task is on Today to check it.');
+  });
+  save(); render();
+  await sbFetch('/rest/v1/shared_quotes?id=in.(' + rows.map(r => r.id).join(',') + ')', {method: 'PATCH', body: {deposit_applied_at: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}, token);
 }
 async function pullAccepted(token){
   if (editing()) return;
@@ -3587,6 +3609,7 @@ async function sync(){
     if (stale()) return;
     try { await pullWebLeads(token); } catch (e) { console.warn('website leads', e); }
     try { await pullAccepted(token); } catch (e) { console.warn('online quotes', e); }
+    try { await pullDeposits(token); } catch (e) { console.warn('deposits', e); }
     if (stale()) return;
     const rows = await sbFetch('/rest/v1/boards?select=data,version', null, token);
     if (stale()) return;
