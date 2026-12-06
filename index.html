@@ -131,6 +131,8 @@ th{background:#f7f8f6;font-size:12px;color:var(--muted);font-weight:600}
 tr[data-act]{cursor:pointer}
 tbody tr:hover{background:#fafbf9}
 td.c,th.c{text-align:center}
+.acttab td:first-child{white-space:normal}
+.acttab td:last-child{text-align:right;vertical-align:top}
 td input[type=checkbox]{width:18px;height:18px;margin:0;display:inline-block}
 td input[type=date]{margin:0;padding:4px 6px;font-size:13px;width:auto;display:inline-block}
 .filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
@@ -381,12 +383,14 @@ function blankDesign(){
     pts: [[0,0],[6000,0],[6000,4000],[0,4000]], house: [0], tpl: {kind: 'rect', L: 6, W: 4, a: 2, b: 1.5},
     board: 'merbau140rl', dir: 'h', frame: true, fascia: 'fasciaMerbau188', height: 400, joist: '', bearer: '',
     steps: [], balustrade: 0, demo: 0, skips: 0, oil: false, extras: [], overview: '',
-    kind: 'build', resto: {cond: 'light', wash: true, sand: true, punch: true, rescrew: false, replace: 0, steps: 0, rail: 0, coats: 0, oil: 'oil10'}};
+    kind: 'build', resto: {cond: 'light', wash: true, sand: true, punch: true, rescrew: false, replace: 0, steps: 0, rail: 0, coats: 0, oil: 'oil10'},
+    act: {days: 0, crew: 2, hrs: 8, mat: 0, other: 0, notes: ''}};
 }
 function normDesign(d){
   const o = Object.assign(blankDesign(), d);
   o.tpl = Object.assign(blankDesign().tpl, d.tpl || {});
   o.resto = Object.assign(blankDesign().resto, d.resto && typeof d.resto === 'object' ? d.resto : {});
+  o.act = Object.assign(blankDesign().act, d.act && typeof d.act === 'object' ? d.act : {});
   if (o.kind !== 'resto') o.kind = 'build';
   ['pts','house','steps','extras'].forEach(k => { if (!Array.isArray(o[k])) o[k] = blankDesign()[k]; });
   if (o.pts.length < 3) o.pts = blankDesign().pts;
@@ -978,7 +982,7 @@ const FASCIAS = [['none','No fascia'],['boards','Decking boards (2 rows)'],['fas
 const JOIST_SPANS = {'90x35':[900,1500], '90x45':[1400,1800], '140x45':[2600,3000], '190x45':[3600,4100]};
 const DEFAULT_RULES = {joistSpacing:400, joistSize:'90x45', bearerSize:'90x45', postSpacing:1200, bearerInset:150, waste:5, wasteLm:10, concreteBags:2, rise:175, going:290, oilCover:12, coats:2, cleanCover:80, screwsM2:30};
 const DEFAULT_RATES = {markup:0, smallUnder:20, buildM2Small:200, buildM2:180, frameLm:0, fasciaLm:0, stepLm:180, balustradeLm:380, demoM2:45, skipBin:450, oilM2:25,
-  washM2:8, sandM2:30, sandHeavyM2:42, consumM2:4, punchM2:6, rescrewM2:25, boardLm:30, stepResto:50, railLm:25};
+  washM2:8, sandM2:30, sandHeavyM2:42, consumM2:4, punchM2:6, rescrewM2:25, boardLm:30, stepResto:50, railLm:25, costHour:79};
 const RULE_TEXT = {joistSpacing:'Joist spacing (mm)', joistSize:'Joist size', bearerSize:'Bearer size', postSpacing:'Footing spacing along a bearer (mm)', bearerInset:'Joist overhang past the end bearer (mm)',
   waste:'Waste on boards sold by length (%)', wasteLm:'Waste on random length boards (%)', concreteBags:'Concrete bags per footing', rise:'Step rise (mm)', going:'Step going (mm)', oilCover:'Oil coverage (m² per litre per coat)', coats:'Coats of oil',
   cleanCover:'Restoration: deck cleaner coverage (m² per 10L tin)', screwsM2:'Restoration: screws per m² for a full re-screw'};
@@ -986,7 +990,8 @@ const RATE_TEXT = {markup:'Markup on materials (%)', smallUnder:'Small deck is u
   balustradeLm:'Balustrade per metre (supply and install)', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m² (for the usual number of coats)',
   washM2:'Restoration: pressure wash and clean per m²', sandM2:'Restoration: sanding per m² (light weathering)', sandHeavyM2:'Restoration: sanding per m² (heavy, grey or cupped)',
   consumM2:'Restoration: sanding discs and consumables per m²', punchM2:'Restoration: punch nails and fix loose boards per m²', rescrewM2:'Restoration: re-screw the whole deck per m²',
-  boardLm:'Restoration: replace damaged boards, labour per metre', stepResto:'Restoration: sand and oil steps, per step', railLm:'Restoration: sand and oil handrail or balustrade, per metre'};
+  boardLm:'Restoration: replace damaged boards, labour per metre', stepResto:'Restoration: sand and oil steps, per step', railLm:'Restoration: sand and oil handrail or balustrade, per metre',
+  costHour:'Job actuals: what one person-hour on site costs you (wages, super, comp, overheads)'};
 let designId = '', dzDrag = null, dzSel = -1, dzLayer = 'boards';
 
 function rules(){ return Object.assign({}, DEFAULT_RULES, state.settings.rules || {}); }
@@ -1653,10 +1658,40 @@ function renderDesign(){
       d.extras.map((x, i) => '<div class="grid3 rowin">' + f('What', '<input data-dzextra="' + i + ':desc" value="' + esc(x.desc) + '">') + f('Qty', '<input type="number" data-dzextra="' + i + ':qty" value="' + (x.qty || '') + '" step="any">') +
         f('Price each ($)', '<input type="number" data-dzextra="' + i + ':price" value="' + (x.price || '') + '" step="any">') + '<button type="button" class="btn small danger" data-act="dzDelExtra" data-i="' + i + '">Remove</button></div>').join('') +
       '<button type="button" class="btn small" data-act="dzAddExtra">+ Add an item</button></section>' +
+    '<section class="panel"><h2>Job actuals</h2><p class="sub">Fill this in when the job is done. The quoted against actual comparison shows under the price below.</p>' +
+      '<div class="grid3">' + f('Days on site', num('act.days', d.act.days, 0.5)) + f('People on site', num('act.crew', d.act.crew, 1)) + f('Hours a day', num('act.hrs', d.act.hrs, 0.5)) + '</div>' +
+      '<div class="grid2">' + f('Materials you paid, inc GST ($)', num('act.mat', d.act.mat, 'any')) + f('Other costs, inc GST ($)', num('act.other', d.act.other, 'any', ' placeholder="Skips, hire, Bunnings runs"')) + '</div>' +
+      f('Notes', '<textarea data-dz="act.notes" placeholder="What took longer, what we missed">' + esc(d.act.notes) + '</textarea>') + '</section>' +
     '<section class="panel"><h2>Wording for the client quote</h2><p class="sub">Leave blank to use the wording made from the design.</p><textarea data-dz="overview" placeholder="' + esc(overviewText(d, dzCalc(d))) + '">' + esc(d.overview) + '</textarea></section>' +
     '<div class="actions"><button type="button" class="btn" data-act="dzDup">Copy this design</button><span class="spacer"></span><button type="button" class="btn danger" data-act="dzDel">Delete design</button></div>' +
   '</div></div>';
   h += '<div id="dzQty"></div>';
+  return h;
+}
+/* quoted against actual, once the job is done */
+function actualsHtml(d, g, R){
+  const a = d.act || {}, hours = (+a.days || 0) * (+a.crew || 0) * (+a.hrs || 0);
+  if (!hours && !+a.mat && !+a.other) return '';
+  const matEx = (+a.mat || 0) / 1.1, otherEx = (+a.other || 0) / 1.1, cph = +R.costHour || 0, labCost = hours * cph;
+  const cost = matEx + otherEx + labCost, profit = g.subEx - cost, pct = g.subEx ? profit / g.subEx * 100 : 0;
+  const area = Math.max(g.area, 0.1), r = v => cash(Math.round(v));
+  const row = (label, val, note) => '<tr><td>' + label + (note ? '<div class="meta">' + note + '</div>' : '') + '</td><td>' + val + '</td></tr>';
+  const diff = v => (v >= 0 ? '+' : '−') + r(Math.abs(v));
+  let h = '<div class="tablewrap" style="margin-top:10px"><table class="acttab"><thead><tr><th>Job actuals (ex GST)</th><th>Actual</th></tr></thead><tbody>' +
+    row('Materials', +a.mat ? r(matEx) : '<span class="meta">not entered</span>', 'quoted ' + r(g.matSell) + (+a.mat ? ', ' + diff(matEx - g.matSell) : '')) +
+    row('Other costs', r(otherEx), 'skips, hire, extra runs') +
+    row('Time on site', hours ? hours + ' hrs' : '<span class="meta">not entered</span>', hours ? a.days + ' days × ' + a.crew + ' people × ' + a.hrs + ' hrs' : '') +
+    row('Cost of that time', r(labCost), 'at ' + cash(cph) + ' a person-hour') +
+    row('<b>Profit after paying everyone</b>', '<b>' + r(profit) + '</b>', Math.round(pct) + '% of the ' + r(g.subEx) + ' price');
+  if (hours) {
+    const earned = (g.subEx - matEx - otherEx) / hours, breakEven = (labCost + otherEx + Math.max(0, matEx - g.matSell)) / area;
+    h += row('Earned per person-hour', r(earned), 'you need ' + cash(cph) + ' to break even') +
+      row('Labour rate this job needed', r(breakEven) + '/m²', 'to break even. You charged ' + r(g.labEx / area) + '/m²');
+  }
+  h += '</tbody></table></div>';
+  if (hours && +a.mat) h += '<p class="meta" style="margin-top:6px">' + (profit >= 0 ? 'This job made money.' : 'This job lost money.') +
+    (matEx > g.matSell * 1.05 ? ' Materials cost more than quoted, so check the take-off or the price list.' : '') +
+    (labCost > g.labEx ? ' Time on site cost more than the labour you charged, so the m² rate is too low for this kind of job.' : '') + '</p>';
   return h;
 }
 function dzQty(d, g){
@@ -1680,6 +1715,7 @@ function dzQty(d, g){
     '<tr><td>GST</td><td>' + cash(g.total - Math.round(g.subEx)) + '</td></tr>' +
     '<tr><td><b>Quote total inc GST</b></td><td><b>' + cash(g.total) + '</b></td></tr>' +
     '<tr><td class="meta">Margin over cost (materials markup plus labour)</td><td class="meta">' + cash(Math.round(g.subEx - g.matEx)) + '</td></tr></tbody></table></div>' +
+    actualsHtml(d, g, R) +
     '<p class="meta">Prices from Decking Perth\'s online store, ' + PRICE_DATE + '. Change them, your labour rates and the building rules under <button type="button" class="linkbtn" data-act="dzPrices">Price list and rules</button>.</p></section>';
   return h;
 }
@@ -1841,6 +1877,11 @@ function dzSet(d, key, val){
     const k = key.slice(4); d.tpl[k] = k === 'kind' ? val : +val;
     if (d.tpl.kind !== 'custom') { d.pts = tplPoints(d.tpl); d.house = [0]; dzSel = -1; }
     touch(d); renderMain(); return;
+  }
+  if (key.indexOf('act.') === 0) {
+    const k = key.slice(4);
+    d.act[k] = k === 'notes' ? val : (+val || 0);
+    touch(d); if (k !== 'notes') dzRefresh(); return;
   }
   if (key.indexOf('resto.') === 0) {
     const k = key.slice(6);
