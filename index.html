@@ -909,6 +909,9 @@ function renderSettings(){
     '<label>Time<input type="time" data-setting="reminderTime" value="' + esc(S.reminderTime) + '"></label>' +
     '<label>Days<select data-setting="reminderDays">' + days.map(d => '<option value="' + d[0] + '"' + (S.reminderDays === d[0] ? ' selected' : '') + '>' + d[1] + '</option>').join('') + '</select></label></div>' +
     '<button type="button" class="btn" data-act="ics">Download the reminder</button></section>' +
+  '<section class="panel"><h2>Voice reminders on your phone\'s calendar</h2><p class="sub">When you save a reminder with a time, put it in this device\'s calendar too, so the phone rings even when the board is closed. ' +
+    (isAndroid() ? 'On this phone, Google Calendar opens with it filled in: tap Save.' : isIOS() ? 'On this iPhone, tap Add to Calendar when it pops up.' : 'On a computer you get a calendar file to open.') + ' This setting is just for this device.</p>' +
+    '<div class="checks"><label><input type="checkbox" data-phonecal="1"' + (autoCal() ? ' checked' : '') + '> Add my reminders to this device\'s calendar</label></div></section>' +
   '<section class="panel"><h2>Backups</h2><p class="sub">' + (signedIn() ? 'Your board is in the cloud and on this device. A mistake syncs everywhere too, so still download a backup every Friday.' : 'Everything saves in this browser on this device, nowhere else. Clearing your browser data wipes it. Download a backup every Friday and keep it somewhere safe.') + '</p>' +
     '<p class="meta">Last backup: ' + (S.lastBackup ? nice(S.lastBackup) + ' (' + ago(S.lastBackup) + ')' : 'never') + '</p>' +
     '<div class="actions"><button type="button" class="btn primary" data-act="backup">Download backup</button>' +
@@ -2041,14 +2044,36 @@ function taskModal(x, fresh){
     const f = root.querySelector('#tf');
     f.addEventListener('submit', e => {
       e.preventDefault(); snap();
+      const was = x.date + ' ' + x.time + ' ' + x.text;
       x.text = f.text.value.trim() || x.text; x.kind = f.kind.value; x.leadId = f.leadId.value; x.date = f.date.value || today(); x.time = f.time.value;
       if (x.time && x.kind === 'task') x.kind = 'reminder';
       closeModal(); commit(fresh ? 'Saved.' : 'Task saved.');
+      if (autoCal() && x.kind === 'reminder' && x.time && !x.done && (fresh || was !== x.date + ' ' + x.time + ' ' + x.text)) phoneCal(x);
     });
     root.querySelector('#tDel').addEventListener('click', () => { snap(); state.tasks = state.tasks.filter(y => y !== x); audioDel(x.id); closeModal(); commit('Deleted.'); });
-    const ics = root.querySelector('#tIcs'); if (ics) ics.addEventListener('click', () => taskIcs(x));
+    const ics = root.querySelector('#tIcs'); if (ics) ics.addEventListener('click', () => phoneCal(x));
   });
   if (fresh) { const ta = $('#tf textarea'); if (ta) ta.blur(); }
+}
+/* phone calendar: Android opens Google Calendar with the reminder filled in; iPhone and computers get a calendar file */
+const PCKEY = 'quoteboard.phonecal';
+function isIOS(){ return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function isAndroid(){ return /Android/i.test(navigator.userAgent); }
+function autoCal(){ let v = null; try { v = localStorage.getItem(PCKEY); } catch (e) { /* ignore */ } return v ? v === 'on' : (isIOS() || isAndroid()); }
+function setAutoCal(on){ try { localStorage.setItem(PCKEY, on ? 'on' : 'off'); } catch (e) { /* ignore */ } }
+function phoneCal(x){
+  if (!x.time) return;
+  if (isAndroid()) {
+    const pad = n => String(n).padStart(2, '0'), st = parse(x.date); st.setHours(+x.time.slice(0, 2), +x.time.slice(3), 0, 0);
+    const en = new Date(st.getTime() + 15 * 60000), f = d => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + 'T' + pad(d.getHours()) + pad(d.getMinutes()) + '00';
+    const l = x.leadId ? find(x.leadId) : null, tz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || 'Australia/Perth';
+    const url = 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(x.text) + '&dates=' + f(st) + '/' + f(en) +
+      '&details=' + encodeURIComponent(l ? l.name + (l.phone ? ' ' + l.phone : '') : 'Quote Board reminder') + '&ctz=' + encodeURIComponent(tz);
+    window.open(url, '_blank');
+    toast('Google Calendar is opening with the reminder filled in. Tap Save.');
+    return;
+  }
+  taskIcs(x);
 }
 function taskIcs(x){
   if (!x.time) return;
@@ -2060,7 +2085,7 @@ function taskIcs(x){
     'DTSTART:' + st, 'DTEND:' + en, 'SUMMARY:' + txt(x.text), (l ? 'DESCRIPTION:' + txt(l.name + (l.phone ? ' ' + l.phone : '')) : 'DESCRIPTION:Quote Board reminder'),
     'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:' + txt(x.text),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
   download('reminder-' + x.date + '-' + x.time.replace(':', '') + '.ics', ics, 'text/calendar');
-  toast('Open the downloaded file to add it to your phone\'s calendar. Your phone will ring at that time.');
+  toast(isIOS() ? 'Tap Add to Calendar (or open the download) and your phone will ring at that time.' : 'Open the downloaded file to add it to your calendar. It will ring at that time.');
 }
 /* pop up reminders that come due while the board is open */
 const NKEY = 'quoteboard.notified';
@@ -3013,6 +3038,7 @@ document.addEventListener('change', e => {
     return;
   }
   if (el.dataset.toggle === 'showDoneJobs') { showDoneJobs = el.checked; renderMain(); return; }
+  if (el.dataset.phonecal) { setAutoCal(el.checked); toast(el.checked ? 'Reminders will go into this device\'s calendar.' : 'Reminders stay on the board only.'); return; }
   if (el.dataset.setting) {
     const k = el.dataset.setting; let v = el.value;
     if (k === 'gap' || k === 'maxFollowUps' || k === 'quoteWithin') {
@@ -3065,8 +3091,9 @@ document.addEventListener('submit', e => {
   if (e.target.id !== 'taskAdd') return;
   e.preventDefault();
   const v = e.target.t.value.trim(); if (!v) return;
-  const p = parseVoice(v);
-  snap(); state.tasks.push(normTask(Object.assign(p, {created: new Date().toISOString()})));
+  const p = parseVoice(v), nx = normTask(Object.assign(p, {created: new Date().toISOString()}));
+  snap(); state.tasks.push(nx);
+  if (autoCal() && nx.kind === 'reminder' && nx.time) { save(); render(); phoneCal(nx); return; }
   commit(p.kind === 'reminder' ? 'Reminder set: ' + p.text + ', ' + (p.date === today() ? 'today' : nice(p.date)) + (p.time ? ' ' + hm(p.time) : '') + '.' : 'Added to ' + (p.date === today() ? 'today' : nice(p.date)) + '.');
 });
 setInterval(() => { if (today() !== renderedDay && !modalOpen()) render(); }, 60000);
