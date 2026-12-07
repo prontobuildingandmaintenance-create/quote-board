@@ -35,4 +35,5 @@ jobs:
       - if: ${{ steps.run.outputs.report == 'true' && !inputs.selftest }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh issue create --title "Price check $(TZ=Australia/Perth date +%d/%m/%Y): quote board" --body-file report.md
+        run: |
+          gh issue create --title "Price check $(TZ=Australia/Perth date +%d/%m/%Y): quote board" --body-file report.md
