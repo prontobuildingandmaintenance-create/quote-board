@@ -26,7 +26,8 @@ jobs:
           sed -i "s/msMeridian:\(.*\)price:[0-9.]*/msMeridian:\1price:150.00/" /tmp/test-copy
           GITHUB_OUTPUT= node tools/price-check.mjs /tmp/test-copy /tmp/test-report.md > /dev/null
           { echo "### Self-check"; cat /tmp/test-report.md; } >> "$GITHUB_STEP_SUMMARY"
-          grep -q "Meridian.*150.00 .* 164.99" /tmp/test-report.md
+          grep -q "Meridian.*150.00 .* 164.99" /tmp/test-report.md || { echo "::error title=Self-check failed::$(head -c 900 /tmp/test-report.md | tr '
+' ' ')"; exit 1; }
       - id: run
         run: |
           node tools/price-check.mjs index.html report.md
