@@ -56,13 +56,23 @@ const FIXED = { fasciaEva150: ['eva-last-infinity-fascia-board', '4.8'] };
 
 const [file, reportFile] = process.argv.slice(2);
 let lines = fs.readFileSync(file, 'utf8').split('\n');
-const changes = [], problems = [];
+const changes = [], problems = [], fetchErrors = [];
+process.on('uncaughtException', e => {
+  const msg = 'The price checker crashed: ' + (e && e.stack || e) + '\n';
+  fs.writeFileSync(reportFile, msg);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '```\n' + msg + '```\n');
+  console.error(msg); process.exit(1);
+});
 const cache = {};
 
 async function product(h) {
-  if (!cache[h]) {
-    const r = await fetch(SHOP + h + '.js', { headers: { 'user-agent': 'price-check' } });
-    cache[h] = r.ok ? await r.json() : null;
+  if (!(h in cache)) {
+    try {
+      const r = await fetch(SHOP + h + '.js', { headers: { 'user-agent': 'Mozilla/5.0 (price-check)', accept: 'application/json' } });
+      const txt = await r.text();
+      if (!r.ok) { fetchErrors.push(`${h}: shop answered ${r.status}`); cache[h] = null; }
+      else { try { cache[h] = JSON.parse(txt); } catch (e) { fetchErrors.push(`${h}: not a product (${txt.slice(0, 80).replace(/\s+/g, ' ')})`); cache[h] = null; } }
+    } catch (e) { fetchErrors.push(`${h}: ${e.message}`); cache[h] = null; }
   }
   return cache[h];
 }
@@ -127,6 +137,7 @@ if (changes.length) fs.writeFileSync(file, lines.join('\n'));
 let md = '';
 if (changes.length) md += `### Prices updated (inc GST)\n\n${changes.map(c => '- ' + c).join('\n')}\n\nThese are already live. Online quote links you've already sent keep the prices they were sent with.\n\n`;
 if (problems.length) md += `### Needs a look\n\n${problems.map(c => '- ' + c).join('\n')}\n`;
+if (fetchErrors.length) md += `\n<details><summary>Shop lookups that failed</summary>\n\n${fetchErrors.map(c => '- ' + c).join('\n')}\n</details>\n`;
 if (!md) md = 'All prices match the Decking Perth shop. Nothing changed.\n';
 fs.writeFileSync(reportFile, md);
 console.log(md);
