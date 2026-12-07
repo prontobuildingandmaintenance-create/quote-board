@@ -1,0 +1,38 @@
+name: Weekly price check
+# Every Monday 6am Perth time: compare prices with the Decking Perth shop and update them.
+# If anything changed or needs a look, a GitHub issue is opened so you get an email.
+on:
+  schedule:
+    - cron: '0 22 * * 0'
+  workflow_dispatch:
+    inputs:
+      selftest:
+        description: 'Test only: pretend one price is out of date, change nothing'
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  issues: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - if: ${{ inputs.selftest }}
+        run: sed -i "s/msMeridian:\(.*\)price:[0-9.]*/msMeridian:\1price:150.00/" index.html
+      - id: run
+        run: node tools/price-check.mjs index.html report.md
+      - if: ${{ steps.run.outputs.changed == 'true' && !inputs.selftest }}
+        run: |
+          git config user.name "Weekly price check"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Weekly price update from the Decking Perth shop"
+          git push
+      - if: ${{ steps.run.outputs.report == 'true' && !inputs.selftest }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "Price check $(TZ=Australia/Perth date +%d/%m/%Y): quote board" --body-file report.md
