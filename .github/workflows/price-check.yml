@@ -16,18 +16,21 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
       - name: Self-check (fails, and GitHub emails you, if the checker stops working)
         run: |
           cp index.html /tmp/test-copy
           sed -i "s/msMeridian:\(.*\)price:[0-9.]*/msMeridian:\1price:150.00/" /tmp/test-copy
           GITHUB_OUTPUT= node tools/price-check.mjs /tmp/test-copy /tmp/test-report.md > /dev/null
+          { echo "### Self-check"; cat /tmp/test-report.md; } >> "$GITHUB_STEP_SUMMARY"
           grep -q "Meridian.*150.00 .* 164.99" /tmp/test-report.md
       - id: run
-        run: node tools/price-check.mjs index.html report.md
+        run: |
+          node tools/price-check.mjs index.html report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
       - if: ${{ steps.run.outputs.changed == 'true' }}
         run: |
           git config user.name "Weekly price check"
