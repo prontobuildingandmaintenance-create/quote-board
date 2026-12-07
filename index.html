@@ -389,7 +389,7 @@ function blankDesign(){
   return {id: uid(), leadId: '', name: 'New deck', created: today(), updated: today(),
     pts: [[0,0],[6000,0],[6000,4000],[0,4000]], house: [0], drawing: true, drawPts: [], tpl: {kind: 'draw', L: 6, W: 4, a: 2, b: 1.5},
     board: 'merbau140rl', dir: 'h', frame: true, fascia: 'edge', fasciaRows: 0, breaks: null, height: 400, joist: '', bearer: '', bearerPly: '', wallPlate: true, bearerPos: null,
-    steps: [], balustrade: 0, balSides: null, rdDemo: true, demo: 0, skips: 0, oil: false, extras: [], overview: '', optOil: false, optBal: false, optSteps: false,
+    steps: [], balustrade: 0, balSides: null, rdDemo: true, demo: 0, skips: 0, oil: false, extras: [], overview: '', optOil: false, optBal: false, optSteps: false, holes: [],
     kind: 'build', resto: {cond: 'light', wash: true, sand: true, punch: true, rescrew: false, replace: 0, steps: 0, rail: 0, coats: 0, oil: 'oil10'},
     act: {days: 0, crew: 2, hrs: 8, mat: 0, other: 0, notes: ''}};
 }
@@ -404,6 +404,7 @@ function normDesign(d){
   if (o.balSides != null && !Array.isArray(o.balSides)) o.balSides = null;
   o.drawing = d.drawing === true; if (!Array.isArray(o.drawPts)) o.drawPts = [];
   o.boardOpts = Array.isArray(d.boardOpts) ? d.boardOpts.filter(k => typeof k === 'string' && k) : []; o.share = d.share && typeof d.share === 'object' && d.share.id ? d.share : null;
+  o.holes = (Array.isArray(d.holes) ? d.holes : []).filter(h => h && +h.w > 0 && +h.h > 0).map(h => ({id: h.id || uid(), name: typeof h.name === 'string' ? h.name : 'Pool', x: +h.x || 0, y: +h.y || 0, w: +h.w, h: +h.h}));
   o.extras = (Array.isArray(o.extras) ? o.extras : []).map(x => Object.assign({}, x, {id: x.id || uid(), opt: x.opt === true})); o.optOil = o.optOil === true; o.optBal = o.optBal === true; o.optSteps = o.optSteps === true;
   o.parentId = typeof d.parentId === 'string' ? d.parentId : ''; o.levelName = typeof d.levelName === 'string' ? d.levelName : ''; o.ox = +d.ox || 0; o.oy = +d.oy || 0;
   if (o.kind !== 'resto' && o.kind !== 'redeck') o.kind = 'build';
@@ -1009,7 +1010,7 @@ const RATE_TEXT = {markup:'Markup on materials (%)', smallUnder:'Small deck is u
   consumM2:'Restoration: sanding discs and consumables per m²', punchM2:'Restoration: punch nails and fix loose boards per m²', rescrewM2:'Restoration: re-screw the whole deck per m²',
   boardLm:'Restoration: replace damaged boards, labour per metre', stepResto:'Restoration: sand and oil steps, per step', railLm:'Restoration: sand and oil handrail or balustrade, per metre',
   costHour:'Job actuals: what one person-hour on site costs you (wages, super, comp, overheads)'};
-let designId = '', dzDrag = null, dzSel = -1, dzLayer = 'boards';
+let designId = '', dzDrag = null, dzSel = -1, dzLayer = 'boards', dzHoleDraw = false, dzHDrag = null;
 
 function rules(){ return Object.assign({}, DEFAULT_RULES, state.settings.rules || {}); }
 function rates(){ return Object.assign({}, DEFAULT_RATES, state.settings.rates || {}); }
@@ -1034,22 +1035,26 @@ function bbox(P){
   b.w = b.x1 - b.x0; b.h = b.y1 - b.y0; return b;
 }
 function polyArea(P){ let a = 0; P.forEach((p, i) => { const q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; }); return a / 2; }
+// a deck outline can carry cut-outs (a pool, a spa) as P.holes: lists of corners. Every test below skips them.
+const rings = P => [P].concat(P.holes || []);
 function inside(P, x, y){
   let c = false;
-  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
-    const a = P[i], b = P[j];
-    if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
-  }
+  rings(P).forEach(Q => {
+    for (let i = 0, j = Q.length - 1; i < Q.length; j = i++) {
+      const a = Q[i], b = Q[j];
+      if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+    }
+  });
   return c;
 }
 // where a line crosses the deck: horiz = the line y = c, otherwise x = c. Returns [from, to] pieces along the line
 function cutAt(P, horiz, c){
   const xs = [];
-  P.forEach((p, i) => {
-    const q = P[(i + 1) % P.length];
+  rings(P).forEach(Q => Q.forEach((p, i) => {
+    const q = Q[(i + 1) % Q.length];
     const pa = horiz ? p[1] : p[0], qa = horiz ? q[1] : q[0], pb = horiz ? p[0] : p[1], qb = horiz ? q[0] : q[1];
     if ((pa <= c && qa > c) || (qa <= c && pa > c)) xs.push(pb + (c - pa) / (qa - pa) * (qb - pb));
-  });
+  }));
   xs.sort((a, b) => a - b);
   const out = [];
   for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > 1) out.push([xs[i], xs[i + 1]]);
@@ -1064,10 +1069,28 @@ function andSegs(A, B){
 function erodedCut(P, horiz, c, r){
   let S = cutAt(P, horiz, c);
   const at = [c - r, c + r];
-  P.forEach(p => { const a = horiz ? p[1] : p[0]; if (a > c - r && a < c + r) at.push(a - 0.5, a + 0.5); });
+  rings(P).forEach(Q => Q.forEach(p => { const a = horiz ? p[1] : p[0]; if (a > c - r && a < c + r) at.push(a - 0.5, a + 0.5); }));
   at.forEach(y => { S = andSegs(S, cutAt(P, horiz, y)); });
   return S.map(s => [s[0] + r, s[1] - r]).filter(s => s[1] - s[0] > 1);
 }
+/* cut-outs in the deck (a pool, a spa, a tree): rectangles in plan, x and y on the same page as the deck corners */
+function holeRing(h){ return [[h.x, h.y], [h.x + h.w, h.y], [h.x + h.w, h.y + h.h], [h.x, h.y + h.h]]; }
+function holeOk(d, h){ // wholly inside the deck, with room for the frame round it
+  return h.w >= 100 && h.h >= 100 && holeRing(h).every(p => inside(d.pts, p[0] + (p[0] > h.x ? -1 : 1), p[1] + (p[1] > h.y ? -1 : 1))) &&
+    !d.pts.some(p => p[0] > h.x && p[0] < h.x + h.w && p[1] > h.y && p[1] < h.y + h.h);
+}
+function holesOf(d){ // the ones that fit, and don't overlap one already taken
+  const out = [];
+  (d.holes || []).forEach(h => { if (holeOk(d, h) && !out.some(o => h.x < o.x + o.w && h.x + h.w > o.x && h.y < o.y + o.h && h.y + h.h > o.y)) out.push(h); });
+  return out;
+}
+function holeEdges(h){ // each side, with the way into the hole (out of the deck) and into the deck
+  const c = holeRing(h), cx = h.x + h.w / 2, cy = h.y + h.h / 2;
+  return c.map((a, i) => { const b = c[(i + 1) % 4], len = Math.hypot(b[0] - a[0], b[1] - a[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let n = [(b[1] - a[1]) / len, -(b[0] - a[0]) / len]; if ((cx - m[0]) * n[0] + (cy - m[1]) * n[1] < 0) n = [-n[0], -n[1]];
+    return {a: a, b: b, len: len, out: n, inn: [-n[0], -n[1]], hole: h}; });
+}
+function shiftHoles(d, dx, dy){ (d.holes || []).forEach(h => { h.x += dx; h.y += dy; }); }
 // cut a list of pieces (mm) from stock lengths (mm), reusing offcuts. lap = overlap where a piece is longer than any stock
 function packPieces(pieces, stock, lap){
   const out = {}; cutPlan(pieces, stock, lap).forEach(b => { out[b.L] = (out[b.L] || 0) + 1; }); return out;
@@ -1130,12 +1153,15 @@ function dzCalc(d){
   const R = rules(), RT = rates(), swap = d.dir === 'v';
   const toP = p => swap ? [p[1], p[0]] : [p[0], p[1]];
   const P = d.pts.map(toP), n = P.length, bb = bbox(P);
+  const HO = holesOf(d); P.holes = HO.map(h => holeRing(h).map(toP));
+  const HE = P.holes.map(r => r.map((p, i) => { const q = r[(i + 1) % r.length]; return {a: p, b: q, len: Math.hypot(q[0] - p[0], q[1] - p[1]), cut: 1}; })).flat(), holePerim = HE.reduce((s, e) => s + e.len, 0);
   const bp = prod(d.board) || prod('merbau140rl'), byLm = bp.unit === 'lm';
   const gap = bp.gap, cover = bp.w + gap;
   const edges = P.map((p, i) => { const q = P[(i + 1) % n]; return {i: i, a: p, b: q, len: Math.hypot(q[0] - p[0], q[1] - p[1]), house: d.house.indexOf(i) >= 0}; });
   const perim = edges.reduce((s, e) => s + e.len, 0), exposed = edges.filter(e => !e.house), exposedLen = exposed.reduce((s, e) => s + e.len, 0);
-  const area = Math.abs(polyArea(P)) / 1e6;
+  const holeArea = HO.reduce((s, h) => s + h.w * h.h, 0) / 1e6, area = Math.abs(polyArea(P)) / 1e6 - holeArea, framePerim = perim + holePerim;
   const warn = [];
+  (d.holes || []).forEach(h => { if (HO.indexOf(h) < 0) warn.push((h.name || 'A cut-out') + ' doesn\x27t fit inside the deck' + ((d.holes || []).some(o => o !== h && HO.indexOf(o) >= 0 && h.x < o.x + o.w && h.x + h.w > o.x && h.y < o.y + o.h && h.y + h.h > o.y) ? ' or overlaps another cut-out' : '') + ', so it\x27s left out. Move it or make it smaller.'); });
   // board rows run along x (in working space)
   const fw = d.frame ? cover : 0, rows = [];
   for (let i = 0; bb.y0 + i * cover < bb.y1; i++) {
@@ -1166,7 +1192,7 @@ function dzCalc(d){
   // bearers run with the boards, under every edge the joists end on, close enough together for the joist span table.
   // A side against the house can take a wall plate (mungoed to the wall) instead of a bearer on footings.
   const span = JOIST_SPANS[jSize] || JOIST_SPANS['90x45'], inset = R.bearerInset, wallOn = d.wallPlate !== false, cands = [];
-  edges.forEach(e => { if (Math.abs(e.a[1] - e.b[1]) < 1 && e.len > 1) {
+  edges.concat(HE).forEach(e => { if (Math.abs(e.a[1] - e.b[1]) < 1 && e.len > 1) {
     const mx = (e.a[0] + e.b[0]) / 2, y = e.a[1], inward = inside(P, mx, y + 1);
     if (wallOn && e.house) cands.push({y: y + (inward ? 23 : -23), wall: 1});
     else cands.push({y: inward ? y + inset : y - inset});
@@ -1232,7 +1258,7 @@ function dzCalc(d){
   // boards. Grooved boards go in the field (and step treads) on hidden clips. Composite ranges also come as square edge
   // boards, the same size and price, used for the picture frame, breakers, step risers and fascia, screwed with colour matched screws.
   const fieldPieces = runs.slice(), edgePieces = [];
-  if (fw) edges.forEach(e => edgePieces.push(e.len));
+  if (fw) edges.concat(HE).forEach(e => edgePieces.push(e.len));
   breakers.forEach(b => b.segs.forEach(s => edgePieces.push(s[1] - s[0])));
   let stepBoards = 0, stepLm = 0, edgeScrews = 0, treadCross = 0; const stringers = [];
   d.steps.forEach(s => {
@@ -1260,15 +1286,17 @@ function dzCalc(d){
     const clips = Math.ceil((bj + treadCross) * (bp.per || 1) * 1.05);
     add('Decking', bp.fix, 'CAMO Edge hidden clips with screws, ' + clips + ' used (charged per clip at the 450 box rate)', clips, priceOf(bp.fix) / fx.pack, 'clips');
     // square edge boards are face screwed: two screws at every joist they cross, fascia two every 400mm per row
-    edgeScrews += (fw ? Math.ceil(perim / jGap) * 2 : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) * 2 + (fRows ? Math.ceil(exposedLen / 400) * 2 * fRows : 0);
+    edgeScrews += (fw ? Math.ceil(framePerim / jGap) * 2 : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) * 2 + (fRows ? Math.ceil(exposedLen / 400) * 2 * fRows : 0);
     if (edgeScrews) add('Decking', 'capTor', prod('capTor').name, Math.ceil(edgeScrews * 1.05 / 100), priceOf('capTor'), 'packs');
   } else if (fx) {
-    const crossings = bj + (fw ? Math.ceil(perim / R.joistSpacing) : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) + stepBoards * 3 + (fRows ? Math.ceil(exposedLen / 400) * fRows : 0);
+    const crossings = bj + (fw ? Math.ceil(framePerim / R.joistSpacing) : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) + stepBoards * 3 + (fRows ? Math.ceil(exposedLen / 400) * fRows : 0);
     add('Decking', bp.fix, fx.name, Math.ceil(crossings * bp.per / fx.pack), priceOf(bp.fix), fx.unit);
   }
   // frame
   const jPieces = []; joists.forEach(j => j.segs.forEach(s => jPieces.push({len: s[1] - s[0], label: j.brk ? 'Joist each side of a breaker' : 'Joist'})));
   edges.forEach((e, i) => jPieces.push({len: e.len, label: 'Rim joist, side ' + (i + 1)})); // rim joists all round
+  HE.forEach(e => jPieces.push({len: e.len, label: 'Trimmer round the cut-out'})); // and round every cut-out
+  if (fw) HE.forEach(e => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push({len: e.len, label: 'Double joist beside the cut-out'}); });
   if (fw) edges.forEach((e, i) => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push({len: e.len, label: 'Double joist inside side ' + (i + 1)}); }); // doubled joists where the field boards stop
   addPieces('Frame', 'pine' + jSize, jPieces, 300, 'Joists');
   const bPieces = []; bearers.filter(b => !b.wall).forEach((b, bi) => b.segs.forEach(s => { for (let i = 0; i < ply; i++) bPieces.push({len: s[1] - s[0], label: 'Bearer B' + (bi + 1)}); }));
@@ -1302,7 +1330,7 @@ function dzCalc(d){
   const LB = [];
   const lab = (name, qty, rate, unit) => { if (qty > 0 && rate) LB.push({name: name, qty: qty, rate: +rate, unit: unit, total: qty * rate}); };
   lab('Build deck: frame, footings and boards', Math.round(area * 10) / 10, area < (+RT.smallUnder || 20) ? (RT.buildM2Small || RT.buildM2) : RT.buildM2, 'm²');
-  if (fw) lab('Picture frame border', Math.round(perim / 100) / 10, RT.frameLm, 'm');
+  if (fw) lab('Picture frame border', Math.round(framePerim / 100) / 10, RT.frameLm, 'm');
   if (d.fascia && d.fascia !== 'none') lab('Fascia', Math.round(exposedLen / 100) / 10, RT.fasciaLm, 'm');
   lab('Steps', Math.round(stepLm * 10) / 10, RT.stepLm, 'm of tread');
   const BR = balRuns(d), balM = BR.picked ? Math.round(BR.total / 100) / 10 : +d.balustrade || 0;
@@ -1360,7 +1388,7 @@ function dzCalc(d){
   // drawing geometry back in real space
   const back = (a, b) => swap ? [b, a] : [a, b];
   const seg = (horizW, c, s) => horizW ? back(s[0], c).concat(back(s[1], c)) : back(c, s[0]).concat(back(c, s[1]));
-  return {area: area, perim: perim, exposedLen: exposedLen, bp: bp, cover: cover, gap: gap, rows: rows, runs: runs, jSize: jSize, bSize: bSize, jGap: jGap, spanUsed: span,
+  return {area: area, perim: perim, exposedLen: exposedLen, holes: HO, holeArea: holeArea, holePerim: holePerim, bp: bp, cover: cover, gap: gap, rows: rows, runs: runs, jSize: jSize, bSize: bSize, jGap: jGap, spanUsed: span,
     clear: clear, stirrup: stirrup, warn: warn, lines: L, labour: LB, matInc: matInc, matEx: matEx, matSell: matSell, labEx: labEx, subEx: subEx, total: total,
     boardLm: boardLm, resto: restoInfo, footCount: foot.length, bearerCount: bearers.filter(b => !b.wall).length, wallCount: bearers.filter(b => b.wall).length, mungos: mungos,
     bLines: bearers.map((b, i, all) => ({p: b.c - bb.y0, wall: !!b.wall, n: all.slice(0, i + 1).filter(x => !x.wall).length})), deckDepth: bb.h, span: span[1], maxOver: maxOver, bAuto: !Array.isArray(d.bearerPos), spanIssues: spanIssues, joistCount: joists.filter(j => !j.brk).length,
@@ -1377,6 +1405,43 @@ function dzCalc(d){
 const GST_RATE = 0.1;
 
 /* plan drawing as SVG. o: {boards, frame, dims, handles, print} */
+/* cut-outs on a plan: water blue, name and size inside, and on site drawings how far each sits from the deck edge to its left and above it */
+function holesSvg(d, g, o, fs, sw, t){
+  let s = ''; const ok = g.holes || [];
+  (d.holes || []).forEach((h, i) => {
+    const good = ok.indexOf(h) >= 0, cx = h.x + h.w / 2, cy = h.y + h.h / 2;
+    if (good && o.boards && d.frame) s += '<rect x="' + (h.x - g.cover / 2) + '" y="' + (h.y - g.cover / 2) + '" width="' + (h.w + g.cover) + '" height="' + (h.h + g.cover) + '" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="' + g.cover + '"/>';
+    s += '<rect x="' + h.x + '" y="' + h.y + '" width="' + h.w + '" height="' + h.h + '" fill="' + (good ? '#bfe1f3' : '#f6d5cf') + '" stroke="' + (good ? '#2a7fb0' : '#b4442c') + '" stroke-width="' + sw * 2.5 + '"' + (good ? '' : ' stroke-dasharray="' + sw * 10 + ' ' + sw * 6 + '"') +
+      (o.handles ? ' class="holegrab" data-hm="' + i + '" style="cursor:move"' : '') + '/>';
+    const small = Math.min(h.w, h.h) < fs * 3;
+    s += t(cx, cy - (small ? 0 : fs * 0.55), (h.name || 'Cut-out') + (small ? '' : ''), ' fill="' + (good ? '#1d5f86' : '#b4442c') + '" font-weight="bold" font-size="' + fs * 0.75 + '" pointer-events="none"');
+    if (!small) s += t(cx, cy + fs * 0.55, mm(h.w) + ' x ' + mm(h.h), ' fill="' + (good ? '#1d5f86' : '#b4442c') + '" font-size="' + fs * 0.65 + '" pointer-events="none"');
+    if (o.dims !== false && good) { // from the deck edge on the left and above, measured along the middle of the cut-out
+      const L = cutAt(d.pts, true, cy).find(q => q[0] <= h.x + 1 && q[1] >= h.x + h.w - 1), U = cutAt(d.pts, false, cx).find(q => q[0] <= h.y + 1 && q[1] >= h.y + h.h - 1);
+      const dim = (p, q, label, vert) => { const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], tk = fs * 0.35;
+        return '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" stroke="#2a7fb0" stroke-width="' + sw * 1.2 + '" stroke-dasharray="' + sw * 5 + ' ' + sw * 3 + '"/>' +
+          [p, q].map(e => '<line x1="' + (e[0] - (vert ? tk : 0)) + '" y1="' + (e[1] - (vert ? 0 : tk)) + '" x2="' + (e[0] + (vert ? tk : 0)) + '" y2="' + (e[1] + (vert ? 0 : tk)) + '" stroke="#2a7fb0" stroke-width="' + sw * 1.5 + '"/>').join('') +
+          t(m[0] + (vert ? fs * 0.7 : 0), m[1] - (vert ? 0 : fs * 0.55), label, ' fill="#1d5f86" font-weight="bold" font-size="' + fs * 0.65 + '" stroke="#fff" stroke-width="' + fs * 0.25 + '" paint-order="stroke" pointer-events="none"' + (vert ? ' transform="rotate(-90 ' + (m[0] + fs * 0.7) + ' ' + m[1] + ')"' : '')); };
+      if (L && h.x - L[0] > 1) s += dim([L[0], cy], [h.x, cy], mm(h.x - L[0]), false);
+      if (U && h.y - U[0] > 1) s += dim([cx, U[0]], [cx, h.y], mm(h.y - U[0]), true);
+    }
+    if (o.handles) s += '<circle class="vx" data-hz="' + i + '" cx="' + (h.x + h.w) + '" cy="' + (h.y + h.h) + '" r="' + Math.max(fs * 0.45, 60) + '" style="cursor:nwse-resize"/>';
+  });
+  if (o.handles && dzHoleDraw) s += '<text x="' + (bbox(d.pts).x0 + bbox(d.pts).w / 2) + '" y="' + (bbox(d.pts).y0 - fs * 2.2) + '" font-size="' + fs * 0.8 + '" text-anchor="middle" fill="#2a7fb0" font-weight="bold">Press and drag on the deck to draw the cut-out</text>';
+  return s;
+}
+function holePanel(d){
+  const B = bbox(d.pts), ok = holesOf(d), lab = (l, h) => '<label>' + l + h + '</label>';
+  const num = (i, k, v) => '<input type="number" data-dzhole="' + i + ':' + k + '" value="' + Math.round(v) + '" step="10" min="0">';
+  return '<section class="panel"><h2>Cut-outs (pool, spa, tree)</h2><p class="sub">Type the size and where it sits, or tap <b>Draw a cut-out</b> and drag a box on the plan. On the plan, drag a cut-out to move it, or its corner dot to resize it. The frame gets trimmers round it and bearers either side.</p>' +
+    (d.holes || []).map((h, i) => '<div class="rowin" style="' + (ok.indexOf(h) < 0 ? 'border-left:3px solid #b4442c;padding-left:8px' : '') + '"><div class="grid3">' +
+      lab('Name', '<input data-dzhole="' + i + ':name" value="' + esc(h.name) + '">') + lab('Width, across (mm)', num(i, 'w', h.w)) + lab('Length, down (mm)', num(i, 'h', h.h)) +
+      lab('From the deck\'s left side (mm)', num(i, 'x', h.x - B.x0)) + lab('From the deck\'s top side (mm)', num(i, 'y', h.y - B.y0)) +
+      '<div style="align-self:end"><button type="button" class="btn small danger" data-act="dzDelHole" data-i="' + i + '">Remove</button></div></div>' +
+      (ok.indexOf(h) < 0 ? '<p class="warnline" style="margin:6px 0 0">This doesn\'t fit inside the deck (or overlaps another cut-out), so it\'s left out of the price.</p>' : '') + '</div>').join('') +
+    '<div class="actions" style="margin:8px 0 0"><button type="button" class="btn small" data-act="dzAddHole">+ Add a cut-out by size</button>' +
+    '<button type="button" class="btn small' + (dzHoleDraw ? ' primary' : '') + '" data-act="dzDrawHole">' + (dzHoleDraw ? 'Drag a box on the plan (tap here to cancel)' : 'Draw a cut-out on the plan') + '</button></div></section>';
+}
 function planSvg(d, g, o){
   const SP = stepPlaces(d), B = bbox(d.pts.concat(...(o.ghosts || []).map(x => x.pts))), size = Math.max(B.w, B.h, 2000), pad = size * 0.14 + 300 + Math.max(0, ...SP.map(st => st.n * st.going));
   const fs = size / (o.print ? 40 : 30), sw = size / 900;
@@ -1411,6 +1476,7 @@ function planSvg(d, g, o){
     if (d.frame) s += '<polygon points="' + pts + '" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="' + g.cover * 2 + '" stroke-linejoin="miter" clip-path="url(#dzClip)"/>' +
       '<clipPath id="dzClip"><polygon points="' + pts + '"/></clipPath>';
   }
+  s += holesSvg(d, g, o, fs, sw, t);
   if (o.frame) {
     const dr = g.draw;
     s += '<g stroke="#2a64a8" stroke-width="' + sw * 1.2 + '" stroke-dasharray="' + sw * 6 + ' ' + sw * 4 + '">' + dr.joists.map(l => '<line x1="' + l[0] + '" y1="' + l[1] + '" x2="' + l[2] + '" y2="' + l[3] + '"/>').join('') + '</g>';
@@ -1535,6 +1601,7 @@ function setoutSvg(d, g, o){
   const halo = ' stroke="#fff" stroke-width="' + fs * 0.3 + '" paint-order="stroke"';
   let s = '<svg class="plansvg" viewBox="' + vb.join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
   s += '<polygon points="' + d.pts.map(p => p.join(',')).join(' ') + '" fill="#f4f6f2" stroke="#9aa39d" stroke-width="' + sw * 1.5 + '" stroke-dasharray="' + sw * 8 + ' ' + sw * 5 + '"/>';
+  (g.holes || []).forEach(hl => { s += '<rect x="' + hl.x + '" y="' + hl.y + '" width="' + hl.w + '" height="' + hl.h + '" fill="#dbeef8" stroke="#2a7fb0" stroke-width="' + sw * 2 + '"/>' + t(hl.x + hl.w / 2, hl.y + hl.h / 2, (hl.name || 'Cut-out') + ', no footings', ' fill="#1d5f86" font-size="' + fs * 0.6 + '"'); }); // keep clear of the pool
   const cen = [B.x0 + B.w / 2, B.y0 + B.h / 2];
   d.pts.forEach((p, i) => { if (d.house.indexOf(i) < 0) return; const q = d.pts[(i + 1) % d.pts.length], len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     s += ln(p, q, 'stroke="#555" stroke-width="' + sw * 9 + '"');
@@ -1613,6 +1680,7 @@ function overviewText(d, g){
     return b.join(' ');
   }
   const bits = ['Supply and install a ' + m2(g.area) + ' m² deck in ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on a treated pine frame (' + g.jSize + ' joists at ' + rules().joistSpacing + 'mm centres on ' + (g.bLabel || g.bSize) + ' bearers) on concrete footings.'];
+  if (g.holes && g.holes.length) bits.push(g.holes.map(h => 'a ' + (h.w / 1000).toFixed(1) + ' x ' + (h.h / 1000).toFixed(1) + 'm cut-out' + (!h.name || /^cut-out/i.test(h.name) ? '' : ' for the ' + h.name.toLowerCase())).join(' and ').replace(/^a/, 'A') + ', framed with trimmers and bearers either side' + (d.frame ? ' and finished with a picture frame border' : '') + '.');
   if (d.frame) bits.push('Picture frame border around the deck.');
   if (g.wallCount) bits.push('A wall plate fixed to the house with M10 mungo anchors at ' + mm(+rules().wallFix || 850) + 'mm centres carries the joists along the house side.');
   if (g.draw && g.draw.breakers.length) bits.push(g.draw.breakers.length === 1 ? 'A breaker board across the deck so no board is joined end to end.' : g.draw.breakers.length + ' breaker boards across the deck so no board is joined end to end.');
@@ -1795,6 +1863,7 @@ function dzScene(d, g, mode){
   // ground and the deck's shadow
   face([[B.x0 - big, -(B.y0 - big), 0], [B.x1 + big, -(B.y0 - big), 0], [B.x1 + big, -(B.y1 + big), 0], [B.x0 - big, -(B.y1 + big), 0]], [0, 0, 1], '#9dbb7c', 0, {flat: 1, both: 1});
   face(d.pts.map(p => [p[0], -p[1], 2]), [0, 0, 1], '#6f8c55', 0, {flat: 1, both: 1});
+  (g.holes || []).forEach(hl => face(holeRing(hl).map(p => [p[0], -p[1], 4]), [0, 0, 1], '#4fa3cf', 0, {flat: 1, both: 1})); // water in a pool cut-out
   // house walls
   E.filter(e => e.house).forEach(e => strip(e, e.out, 0, 260, 0, h + 2700, '#e9e3d6', 'wall', 900, {wall: e}));
   // footings, posts, bearers, joists
@@ -1805,6 +1874,7 @@ function dzScene(d, g, mode){
   g.draw.bearers.forEach(b => b.lines.forEach(l => beam([l[0], l[1]], [l[2], l[3]], b.wall ? 45 : 45 * g.ply, zB0, zJ0, '#c9a15f', 1, 1500)));
   g.draw.joists.forEach(l => beam([l[0], l[1]], [l[2], l[3]], 45, zJ0, zJ1, '#d8b878', 1, 1500));
   E.forEach(e => strip(e, e.inn, 0, 45, zJ0, zJ1, '#d1af6e', 1, 1500));
+  (g.holes || []).forEach(hl => holeEdges(hl).forEach(e => strip(e, e.inn, 0, 45, zJ0, zJ1, '#d1af6e', 1, 1500))); // trimmers round each cut-out
   const steps = stepPlaces(d);
   if (mode === 'frame') {
     steps.forEach(s => { const rise = h / (s.n + 1); for (let k = 1; k <= s.n; k++) { const e = {a: s.a, b: s.b, len: s.w}; strip(e, s.out, 0, k * s.going, 0, 40, '#c9a15f', 2); strip(e, s.out, (k - 1) * s.going, k * s.going, h - k * rise - 30, h - k * rise, '#d8b878', 2); } });
@@ -1852,6 +1922,8 @@ function dzScene(d, g, mode){
       }
     });
   }
+  if (d.frame) (g.holes || []).forEach(hl => { const cw = g.cover - g.gap, col = shadeHex(bp.col || '#9a4f2c', 0.86); // picture frame round each cut-out
+    holeEdges(hl).forEach((e, i) => strip(e, e.inn, 0, cw, h - t, h, col, 2, 1200, {board: 1}, i % 2 ? 0 : -cw, i % 2 ? e.len : e.len + cw)); });
   // fascia on the open sides
   if (d.fascia === 'edge' && g.fRows) { // rows of square edge boards on their face, a small gap between rows
     for (let r = 0; r < g.fRows; r++) {
@@ -2181,6 +2253,7 @@ function levelsSvg(d, o){
   L.forEach((x, i) => {
     const P = levelPts(x), f = hMax > hMin ? 0.75 + 0.25 * (1 - ((+x.height || 0) - hMin) / (hMax - hMin)) : 0.9;
     s += '<polygon points="' + P.map(p => p.join(',')).join(' ') + '" fill="' + shadeHex('#c8a27a', f) + '" stroke="' + (x === d ? '#b4442c' : '#1c2420') + '" stroke-width="' + sw * (x === d ? 4 : 2.5) + '"/>';
+    holesOf(x).forEach(hl => { const o = levelOff(x); s += '<rect x="' + (hl.x + o[0]) + '" y="' + (hl.y + o[1]) + '" width="' + hl.w + '" height="' + hl.h + '" fill="#bfe1f3" stroke="#2a7fb0" stroke-width="' + sw * 2 + '"/>'; });
     P.forEach((p, k) => { if (x.house.indexOf(k) >= 0) { const q = P[(k + 1) % P.length]; s += '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" stroke="#555" stroke-width="' + sw * 9 + '" stroke-dasharray="' + sw * 12 + ' ' + sw * 6 + '"/>'; } });
     const b = bbox(P), g = dzCalc(x);
     s += t(b.x0 + b.w / 2, b.y0 + b.h / 2 - fs * 0.7, levelLabel(x, i), ' font-weight="bold" fill="#1c2420"');
@@ -2340,6 +2413,7 @@ function renderDesign(){
         '<td><label class="chip' + (d.house.indexOf(i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzhouse="' + i + '"' + (d.house.indexOf(i) >= 0 ? ' checked' : '') + '> House</label></td></tr>'; }).join('') + '</tbody></table>' +
       '<div class="actions" style="margin:8px 0 0">' + (dzSel >= 0 && d.pts.length > 3 ? '<button type="button" class="btn small" data-act="dzDelCorner">Remove selected corner</button>' : '') +
         '<button type="button" class="btn small" data-act="dzRedraw">Start again on a blank page</button></div>') + '</section>' +
+    (d.drawing ? '' : holePanel(d)) +
     (resto ?
     '<section class="panel"><h2>Existing deck</h2>' + f('Boards (used for any replacement boards and the 3D colour)', '<select data-dz="board">' + opt(d.board, boards) + '</select>') +
       '<div class="grid2">' + f('Boards run', '<select data-dz="dir">' + opt(d.dir, [['h','Across the plan'],['v','Up and down the plan']]) + '</select>') + f('Deck height (mm, for the 3D view)', num('height', d.height, 10)) + '</div>' +
@@ -3595,7 +3669,7 @@ function scheduleSync(ms){
 // never swap the data out from under an open form
 function editing(){
   const a = document.activeElement;
-  return modalOpen() || dzDrag || !!(a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type));
+  return modalOpen() || dzDrag || dzHDrag || !!(a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type));
 }
 async function sync(){
   if (!signedIn()) return;
@@ -3842,7 +3916,7 @@ document.addEventListener('click', e => {
     case 'dz3mode': dz3mode = b.dataset.m; b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); dz3Draw(); break;
     case 'dz3reset': dz3cam = null; dz3Draw(); break;
     case 'dz3save': { const d = curDesign(), cv = $('#dz3'); if (!d || !cv) break; const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = (d.name || 'deck').replace(/[^\w\- ]+/g, '') + ' 3D.png'; document.body.appendChild(a); a.click(); a.remove(); break; }
-    case 'dzMid': case 'dzAddStep': case 'dzDelStep': case 'dzAddExtra': case 'dzDelExtra': case 'dzDelCorner': case 'dzDup': case 'dzDel': case 'dzUse':
+    case 'dzMid': case 'dzAddStep': case 'dzDelStep': case 'dzAddExtra': case 'dzDelExtra': case 'dzAddHole': case 'dzDelHole': case 'dzDrawHole': case 'dzDelCorner': case 'dzDup': case 'dzDel': case 'dzUse':
     case 'dzAddBreak': case 'dzDelBreak': case 'dzAutoBreak': case 'dzAddBear': case 'dzDelBear': case 'dzAutoBear': {
       const d = curDesign(); if (!d) break;
       if (a === 'dzAddBear' || a === 'dzDelBear') {
@@ -3876,6 +3950,10 @@ document.addEventListener('click', e => {
       if (a === 'dzDelStep') d.steps.splice(+b.dataset.i, 1);
       if (a === 'dzAddExtra') d.extras.push({id: uid(), desc: '', qty: 1, price: 0, opt: false});
       if (a === 'dzDelExtra') d.extras.splice(+b.dataset.i, 1);
+      if (a === 'dzAddHole') { const B = bbox(d.pts), s50 = n => Math.round(n / 50) * 50, w = s50(Math.min(3000, B.w * 0.4)), hh = s50(Math.min(1500, B.h * 0.4));
+        d.holes.push({id: uid(), name: d.holes.length ? 'Cut-out ' + (d.holes.length + 1) : 'Pool', x: s50(B.x0 + (B.w - w) / 2), y: s50(B.y0 + (B.h - hh) / 2), w: w, h: hh}); d.bearerPos = null; dzLayer = 'shape'; }
+      if (a === 'dzDelHole') { d.holes.splice(+b.dataset.i, 1); d.bearerPos = null; }
+      if (a === 'dzDrawHole') { dzHoleDraw = !dzHoleDraw; if (dzHoleDraw) dzLayer = 'shape'; renderMain(); break; }
       if (a === 'dzDup') { const r = levelRoot(d), kids = levelsOf(d).slice(1), c = clone(r); c.id = uid(); c.name = r.name + ' (copy)'; c.created = c.updated = today(); state.designs.push(c);
         kids.forEach(k => { const ck = clone(k); ck.id = uid(); ck.parentId = c.id; ck.name = c.name; ck.created = ck.updated = today(); state.designs.push(ck); });
         designId = c.id; touch(c); render(); toast('Copied' + (kids.length ? ' with all ' + (kids.length + 1) + ' levels' : '') + '. You\'re now on the copy.'); break; }
@@ -3926,7 +4004,17 @@ document.addEventListener('change', e => {
   if (el.dataset.dzdside != null || el.dataset.dzside != null) { // typed side length: the corners after it move
     const d = curDesign(); if (!d) return; const len = Math.round(+el.value || 0); if (len < 50) { renderMain(); return; }
     if (el.dataset.dzdside != null) setSideLen(d.drawPts, +el.dataset.dzdside, len, false);
-    else { setSideLen(d.pts, +el.dataset.dzside, len, true); const B = bbox(d.pts); d.pts = d.pts.map(p => [p[0] - B.x0, p[1] - B.y0]); d.tpl.kind = 'custom'; d.breaks = null; d.bearerPos = null; }
+    else { setSideLen(d.pts, +el.dataset.dzside, len, true); const B = bbox(d.pts); d.pts = d.pts.map(p => [p[0] - B.x0, p[1] - B.y0]); shiftHoles(d, -B.x0, -B.y0); d.tpl.kind = 'custom'; d.breaks = null; d.bearerPos = null; }
+    touch(d); renderMain(); return;
+  }
+  if (el.dataset.dzhole) { // a cut-out typed in: x and y are from the deck's left and top sides
+    const d = curDesign(); if (!d) return; const p = el.dataset.dzhole.split(':'), h = d.holes[+p[0]]; if (!h) return;
+    const B = bbox(d.pts), v = Math.round(+el.value || 0);
+    if (p[1] === 'name') h.name = el.value;
+    else if (p[1] === 'x') h.x = B.x0 + Math.max(0, v);
+    else if (p[1] === 'y') h.y = B.y0 + Math.max(0, v);
+    else if (v >= 100) h[p[1]] = v;
+    if (p[1] !== 'name') d.bearerPos = null;
     touch(d); renderMain(); return;
   }
   if (el.dataset.dzopt != null) { // other boards to offer the client: shared by every level
@@ -4028,6 +4116,39 @@ document.addEventListener('pointermove', e => {
   T.setAttribute('x', (q[0] + last[0]) / 2); T.setAttribute('y', (q[1] + last[1]) / 2 - +T.getAttribute('font-size') * 0.6); T.textContent = mm(len) + ' mm';
   T.setAttribute('visibility', len ? 'visible' : 'hidden');
 });
+// cut-outs on the shape plan: drag one to move it, its corner dot to resize it, or draw a new one with a press and drag
+document.addEventListener('pointerdown', e => {
+  if (view !== 'design' || !e.target.closest) return;
+  const d = curDesign(), svg = e.target.closest('#dzSvg'); if (!d || !svg) return;
+  const mv = e.target.closest('[data-hm]'), rz = e.target.closest('[data-hz]'), p = svgPoint(svg, e), s50 = n => Math.round(n / 50) * 50;
+  if (dzHoleDraw && !rz) {
+    e.preventDefault(); e.stopPropagation();
+    d.holes.push({id: uid(), name: d.holes.length ? 'Cut-out ' + (d.holes.length + 1) : 'Pool', x: s50(p.x), y: s50(p.y), w: 0, h: 0});
+    dzHDrag = {i: d.holes.length - 1, mode: 'new', p0: [s50(p.x), s50(p.y)], moved: false}; return;
+  }
+  if (rz) { e.preventDefault(); e.stopPropagation(); dzHDrag = {i: +rz.dataset.hz, mode: 'size', moved: false}; return; }
+  if (mv) { e.preventDefault(); e.stopPropagation(); const h = d.holes[+mv.dataset.hm]; dzHDrag = {i: +mv.dataset.hm, mode: 'move', p0: [p.x, p.y], o: [h.x, h.y], moved: false}; }
+}, true);
+document.addEventListener('pointermove', e => {
+  if (!dzHDrag) return;
+  const d = curDesign(), svg = $('#dzSvg'); if (!d || !svg) return;
+  e.preventDefault();
+  const h = d.holes[dzHDrag.i]; if (!h) return;
+  const p = svgPoint(svg, e), s50 = n => Math.round(n / 50) * 50, was = [h.x, h.y, h.w, h.h];
+  if (dzHDrag.mode === 'move') { h.x = s50(dzHDrag.o[0] + p.x - dzHDrag.p0[0]); h.y = s50(dzHDrag.o[1] + p.y - dzHDrag.p0[1]); }
+  else if (dzHDrag.mode === 'size') { h.w = Math.max(300, s50(p.x - h.x)); h.h = Math.max(300, s50(p.y - h.y)); }
+  else { const a = dzHDrag.p0, b = [s50(p.x), s50(p.y)]; h.x = Math.min(a[0], b[0]); h.y = Math.min(a[1], b[1]); h.w = Math.abs(b[0] - a[0]); h.h = Math.abs(b[1] - a[1]); }
+  if (was[0] === h.x && was[1] === h.y && was[2] === h.w && was[3] === h.h) return;
+  dzHDrag.moved = true; d.bearerPos = null;
+  if (!dzHDrag.raf) dzHDrag.raf = requestAnimationFrame(() => { if (dzHDrag) dzHDrag.raf = 0; dzRefresh(); });
+}, {passive: false});
+document.addEventListener('pointerup', () => {
+  if (!dzHDrag) return;
+  const d = curDesign(), H = dzHDrag; dzHDrag = null; if (!d) return;
+  if (H.mode === 'new') { dzHoleDraw = false; const h = d.holes[H.i]; if (h && (h.w < 300 || h.h < 300)) { d.holes.splice(H.i, 1); toast('Drag a bigger box: at least 300mm each way.'); } }
+  if (H.moved || H.mode === 'new') touch(d);
+  renderMain();
+});
 // dragging a bearer on the frame drawing, held inside the joist span and overhang limits
 let dzBDrag = null;
 document.addEventListener('pointerdown', e => {
@@ -4071,7 +4192,7 @@ document.addEventListener('pointerup', () => {
   if (!dzDrag) return;
   const d = curDesign(), moved = dzDrag.moved; dzDrag = null;
   if (d && moved) { // keep the shape starting at 0,0 so the drawing stays tidy
-    const B = bbox(d.pts); d.pts = d.pts.map(p => [p[0] - B.x0, p[1] - B.y0]); touch(d);
+    const B = bbox(d.pts); d.pts = d.pts.map(p => [p[0] - B.x0, p[1] - B.y0]); shiftHoles(d, -B.x0, -B.y0); touch(d);
   }
   renderMain();
 });
