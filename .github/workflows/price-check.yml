@@ -25,7 +25,7 @@ jobs:
           cp index.html /tmp/test-copy
           sed -i "s/msMeridian:\(.*\)price:[0-9.]*/msMeridian:\1price:150.00/" /tmp/test-copy
           GITHUB_OUTPUT= node tools/price-check.mjs /tmp/test-copy /tmp/test-report.md > /dev/null
-          grep -q "Meridian.*150.00 . 164.99" /tmp/test-report.md
+          grep -q "Meridian.*150.00 .* 164.99" /tmp/test-report.md
       - id: run
         run: node tools/price-check.mjs index.html report.md
       - if: ${{ steps.run.outputs.changed == 'true' }}
