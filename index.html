@@ -4103,7 +4103,7 @@ function webLead(r){
   l.enquiryDate = r.created_at ? iso(new Date(r.created_at)) : today();
   const list = v => Array.isArray(v) && v.length ? v.join(', ') : '';
   l.details = [
-    e.low ? 'Website estimate ' + money(e.low) + ' to ' + money(e.high) + (e.summary ? ': ' + e.summary : '') + '.' : '',
+    e.low ? 'Website estimate ' + money(e.low) + ' to ' + money(e.high) + (e.gst === 'ex' ? ' + GST' : ' inc GST') + (e.summary ? ': ' + e.summary : '') + '.' : '',
     p.project ? 'Project: ' + p.project + '.' : '',
     p.timing ? 'Wants it built: ' + p.timing + '.' : '',
     list(p.matters) ? 'Matters most: ' + list(p.matters) + '.' : '',
