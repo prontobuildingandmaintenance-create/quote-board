@@ -1934,8 +1934,9 @@ function dzScene(d, g, mode){
   };
   const B = bbox(d.pts), big = Math.max(B.w, B.h) * 1.6 + 4000, E = dzEdges(d);
   // ground, the shade under the deck, then the sun's shadow of the deck and steps (drawn see-through so the grass shows)
-  face([[B.x0 - big, -(B.y0 - big), 0], [B.x1 + big, -(B.y0 - big), 0], [B.x1 + big, -(B.y1 + big), 0], [B.x0 - big, -(B.y1 + big), 0]], [0, 0, 1], '#9dbb7c', -1, {flat: 1, both: 1});
-  face(d.pts.map(p => [p[0], -p[1], 2]), [0, 0, 1], '#7c9a61', 0, {flat: 1, both: 1});
+  const photo = mode === 'photo'; // on the client's photo: their real yard and house take the place of the grass and wall
+  if (!photo) face([[B.x0 - big, -(B.y0 - big), 0], [B.x1 + big, -(B.y0 - big), 0], [B.x1 + big, -(B.y1 + big), 0], [B.x0 - big, -(B.y1 + big), 0]], [0, 0, 1], '#9dbb7c', -1, {flat: 1, both: 1});
+  face(d.pts.map(p => [p[0], -p[1], 2]), [0, 0, 1], photo ? 'rgba(20,30,15,0.35)' : '#7c9a61', 0, {flat: 1, both: 1});
   const shade = 'rgba(28,48,20,0.30)', sh = (p, z) => [p[0] + SHADOW[0] * z, -p[1] + SHADOW[1] * z, 3];
   if (mode !== 'frame' && mode !== 'evening') {
     face(d.pts.map(p => sh(p, h)), [0, 0, 1], shade, 0.1, {flat: 1, both: 1});
@@ -1945,7 +1946,7 @@ function dzScene(d, g, mode){
   }
   (g.holes || []).forEach(hl => face(holeRing(hl).map(p => [p[0], -p[1], 4]), [0, 0, 1], '#4fa3cf', 0.05, {flat: 1, both: 1})); // water in a pool cut-out
   // house walls, with a sliding door onto the deck on the longest wall
-  const HW = E.filter(e => e.house);
+  const HW = photo ? [] : E.filter(e => e.house);
   HW.forEach(e => strip(e, e.out, 0, 260, 0, h + 2700, '#e9e3d6', 'wall', 900, {wall: e}));
   const dw = HW.slice().sort((x, y) => y.len - x.len)[0];
   if (dw && dw.len >= 2200) {
@@ -2069,12 +2070,17 @@ function dzCamDefault(d){
 }
 function dzRender3d(canvas, d, g, cam, mode){
   const ctx = canvas.getContext('2d'), Wd = canvas.width, Ht = canvas.height;
-  const F = sceneFor(d, g, mode), eve = mode === 'evening';
-  const cp = Math.cos(cam.pitch), cpos = [cam.tx + cam.dist * Math.sin(cam.yaw) * cp, cam.ty - cam.dist * Math.cos(cam.yaw) * cp, cam.tz + cam.dist * Math.sin(cam.pitch)];
-  const fw = [cam.tx - cpos[0], cam.ty - cpos[1], cam.tz - cpos[2]], fl = Math.hypot(fw[0], fw[1], fw[2]); fw[0] /= fl; fw[1] /= fl; fw[2] /= fl;
-  let rt = [fw[1], -fw[0], 0]; const rl = Math.hypot(rt[0], rt[1]) || 1; rt = [rt[0] / rl, rt[1] / rl, 0];
-  const up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
-  const foc = Math.min(Wd, Ht) * 1.25, cx = Wd / 2, cy = Ht / 2, near = 50;
+  const F = sceneFor(d, g, mode), eve = mode === 'evening', V = cam.view; // V: a camera worked out from a photo
+  let cpos, fw, rt, up, foc;
+  if (V) { cpos = V.cpos; fw = V.fw; rt = V.rt; up = V.up; foc = V.foc; }
+  else {
+    const cp = Math.cos(cam.pitch); cpos = [cam.tx + cam.dist * Math.sin(cam.yaw) * cp, cam.ty - cam.dist * Math.cos(cam.yaw) * cp, cam.tz + cam.dist * Math.sin(cam.pitch)];
+    fw = [cam.tx - cpos[0], cam.ty - cpos[1], cam.tz - cpos[2]]; const fl = Math.hypot(fw[0], fw[1], fw[2]); fw = fw.map(x => x / fl);
+    rt = [fw[1], -fw[0], 0]; const rl = Math.hypot(rt[0], rt[1]) || 1; rt = [rt[0] / rl, rt[1] / rl, 0];
+    up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+    foc = Math.min(Wd, Ht) * 1.25;
+  }
+  const cx = Wd / 2, cy = Ht / 2, near = 50;
   const light = [0.45, -0.55, 0.7], ll = Math.hypot(light[0], light[1], light[2]);
   const out = [];
   F.forEach(f => {
@@ -2112,6 +2118,7 @@ function dzRender3d(canvas, d, g, cam, mode){
   if (eve) { sky.addColorStop(0, '#1b2440'); sky.addColorStop(0.55, '#3f3f63'); sky.addColorStop(1, '#c98a5e'); }
   else { sky.addColorStop(0, '#cfe3f1'); sky.addColorStop(1, '#f4f7f2'); }
   ctx.fillStyle = sky; ctx.fillRect(0, 0, Wd, Ht);
+  if (cam.bg) ctx.drawImage(cam.bg, 0, 0, Wd, Ht); // the client's yard photo behind the deck
   ctx.lineJoin = 'round';
   out.forEach(o => {
     ctx.beginPath(); o.pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
@@ -2131,7 +2138,18 @@ function dzRender3d(canvas, d, g, cam, mode){
 }
 function dz3Draw(){
   const cv = $('#dz3'), d = curDesign(); if (!cv || !d) return;
-  const wrap = cv.parentNode, dpr = Math.min(window.devicePixelRatio || 1, 2), w = wrap.clientWidth || 600, hgt = Math.round(Math.min(w * 0.68, 560));
+  dzPhotoBar(d);
+  const wrap = cv.parentNode, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (dz3mode === 'photo') { // canvas takes the photo's shape; no photo yet, no canvas
+    const P = photoOf(d), im = P && photoImg(P, () => dz3Draw());
+    cv.style.display = P ? 'block' : 'none'; if (!P) return;
+    const ratio = im ? im.naturalHeight / im.naturalWidth : 0.75, ww = wrap.clientWidth || 600, hh = Math.min(ww * ratio, 640), w = hh / ratio;
+    cv.style.width = w + 'px'; cv.style.height = hh + 'px'; cv.style.margin = '0 auto'; cv.style.cursor = dzDots ? 'pointer' : 'default';
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
+    dzPhotoRender(cv, d, dzCalc(d), dzDots); return;
+  }
+  cv.style.display = 'block'; cv.style.width = ''; cv.style.margin = ''; cv.style.cursor = '';
+  const w = wrap.clientWidth || 600, hgt = Math.round(Math.min(w * 0.68, 560));
   cv.style.height = hgt + 'px';
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hgt * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hgt * dpr); }
   if (!dz3cam || dz3cam.id !== d.id) dz3cam = Object.assign(dzCamDefault(d), {id: d.id});
@@ -2142,12 +2160,151 @@ function dz3Image(d, g, mode, w, hgt){
   dzRender3d(c, d, g, dzCamDefault(d), mode);
   return c.toDataURL('image/jpeg', 0.88);
 }
+/* ---------- the deck on a photo of the client's yard ----------
+   Four dots go where the deck's outer corners will sit on the ground. From those four points the camera that took the
+   photo is worked out (ground-to-photo homography, focal length from the two right-angle conditions), then the deck
+   is drawn with that camera over the photo, so it sits in the yard at the right size and angle. */
+const PHOTO_DOTS = [[0.22, 0.86], [0.78, 0.86], [0.66, 0.62], [0.34, 0.62]]; // bottom left, bottom right, top right, top left
+let dzDots = true;
+const photoImgs = new Map();
+function photoOf(d){ const r = levelRoot(d); return r && r.photo && r.photo.src ? r.photo : null; }
+function photoImg(P, onload){
+  let im = photoImgs.get(P.src);
+  if (!im) { im = new Image(); im.onload = () => onload && onload(); im.src = P.src; photoImgs.set(P.src, im); if (photoImgs.size > 4) photoImgs.delete(photoImgs.keys().next().value); }
+  return im.complete && im.naturalWidth ? im : null;
+}
+function photoReady(P){ return new Promise(res => { const im = photoImg(P, () => res(photoImg(P))); if (im) res(im); setTimeout(() => res(photoImg(P)), 4000); }); }
+function photoBox(d){ return bbox([].concat(...levelsOf(d).map(levelPts))); }
+// the plan corners the four dots stand for, in dot order. "Turn the deck" steps this round a corner at a time.
+function photoCorners(d){
+  const B = photoBox(d), P = photoOf(d), r = (P && +P.rot) || 0, c = [[B.x0, B.y1], [B.x1, B.y1], [B.x1, B.y0], [B.x0, B.y0]];
+  return [0, 1, 2, 3].map(i => c[(i + r) % 4]);
+}
+function homography(src, dst){ // 4 point pairs -> 3x3 (rows), h33 = 1
+  const A = [], b = [];
+  for (let i = 0; i < 4; i++) { const X = src[i][0], Y = src[i][1], u = dst[i][0], v = dst[i][1];
+    A.push([X, Y, 1, 0, 0, 0, -u * X, -u * Y]); b.push(u);
+    A.push([0, 0, 0, X, Y, 1, -v * X, -v * Y]); b.push(v); }
+  for (let c = 0; c < 8; c++) {
+    let p = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    if (Math.abs(A[p][c]) < 1e-12) return null;
+    [A[c], A[p]] = [A[p], A[c]]; [b[c], b[p]] = [b[p], b[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const k = A[r][c] / A[c][c]; for (let j = c; j < 8; j++) A[r][j] -= k * A[c][j]; b[r] -= k * b[c]; }
+  }
+  const h = b.map((x, i) => x / A[i][i]);
+  return [[h[0], h[1], h[2]], [h[3], h[4], h[5]], [h[6], h[7], 1]];
+}
+function photoCamera(d, Wd, Ht){
+  const P = photoOf(d); if (!P) return null;
+  const S = Math.max(Wd, Ht), src = photoCorners(d).map(p => [p[0] / 1000, -p[1] / 1000]); // metres keep the sums well behaved
+  const H = homography(src, P.dots.map(q => [q[0] * Wd - Wd / 2, q[1] * Ht - Ht / 2])); if (!H) return null;
+  const h1 = [H[0][0], H[1][0], H[2][0]], h2 = [H[0][1], H[1][1], H[2][1]], h3 = [H[0][2], H[1][2], H[2][2]];
+  const da = h1[2] * h2[2], db = h1[2] * h1[2] - h2[2] * h2[2];
+  const fa = -(h1[0] * h2[0] + h1[1] * h2[1]) / da, fb = -((h1[0] * h1[0] + h1[1] * h1[1]) - (h2[0] * h2[0] + h2[1] * h2[1])) / db;
+  const ok = x => isFinite(x) && x > (0.4 * S) ** 2 && x < (5 * S) ** 2;
+  const f2 = Math.abs(da) >= Math.abs(db) ? (ok(fa) ? fa : ok(fb) ? fb : 0) : (ok(fb) ? fb : ok(fa) ? fa : 0), f = f2 ? Math.sqrt(f2) : 1.2 * S;
+  const nrm = v => Math.hypot(v[0], v[1], v[2]), dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2], sc = (v, k) => v.map(x => x * k);
+  const ki = h => [h[0] / f, h[1] / f, h[2]];
+  let r1 = ki(h1), r2 = ki(h2), t = ki(h3); const lam = 2 / (nrm(r1) + nrm(r2));
+  r1 = sc(r1, lam); r2 = sc(r2, lam); t = sc(t, lam);
+  if (t[2] < 0) { r1 = sc(r1, -1); r2 = sc(r2, -1); t = sc(t, -1); }
+  r1 = sc(r1, 1 / nrm(r1)); r2 = r2.map((x, i) => x - dot(r1, r2) * r1[i]); r2 = sc(r2, 1 / nrm(r2));
+  let r3 = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+  let C = [-dot(r1, t) * 1000, -dot(r2, t) * 1000, -dot(r3, t) * 1000];
+  if (C[2] < 0) { r3 = sc(r3, -1); C[2] = -C[2]; } // dots crossed over: keep the deck the right way up
+  return {cpos: C, rt: [r1[0], r2[0], r3[0]], up: [-r1[1], -r2[1], -r3[1]], fw: [r1[2], r2[2], r3[2]], foc: f};
+}
+// the deck drawn on the photo; with dots, the corner dots and the outline with each side's length on top
+function dzPhotoRender(cv, d, g, dots){
+  const P = photoOf(d), ctx = cv.getContext('2d'), W = cv.width, H = cv.height, im = P && photoImg(P, () => dz3Draw());
+  if (!im) { ctx.fillStyle = '#e8ece8'; ctx.fillRect(0, 0, W, H); return; }
+  const V = photoCamera(d, W, H);
+  if (V) dzRender3d(cv, d, g, {view: V, bg: im}, 'photo'); else ctx.drawImage(im, 0, 0, W, H);
+  if (!dots) return;
+  const px = P.dots.map(q => [q[0] * W, q[1] * H]), C = photoCorners(d), k = W / (cv.clientWidth || W), E = dzEdges(levelRoot(d));
+  ctx.save(); ctx.lineWidth = 2 * k; ctx.setLineDash([8 * k, 6 * k]); ctx.strokeStyle = '#fff';
+  ctx.beginPath(); px.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = 'bold ' + Math.round(13 * k) + 'px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (let i = 0; i < 4; i++) {
+    const a = C[i], b = C[(i + 1) % 4], L = Math.hypot(b[0] - a[0], b[1] - a[1]), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const house = E.some(e => e.house && Math.abs(((e.a[0] + e.b[0]) / 2 - m[0]) * (b[1] - a[1]) - ((e.a[1] + e.b[1]) / 2 - m[1]) * (b[0] - a[0])) / (L || 1) < 60);
+    const txt = (house ? 'House side ' : '') + (L / 1000).toFixed(1) + ' m', p = [(px[i][0] + px[(i + 1) % 4][0]) / 2, (px[i][1] + px[(i + 1) % 4][1]) / 2];
+    const tw = ctx.measureText(txt).width + 12 * k;
+    ctx.fillStyle = house ? 'rgba(42,100,168,.9)' : 'rgba(28,36,32,.8)'; ctx.fillRect(p[0] - tw / 2, p[1] - 11 * k, tw, 22 * k);
+    ctx.fillStyle = '#fff'; ctx.fillText(txt, p[0], p[1]);
+  }
+  px.forEach(p => { ctx.beginPath(); ctx.arc(p[0], p[1], 11 * k, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,.35)'; ctx.fill(); ctx.lineWidth = 3 * k; ctx.strokeStyle = '#e8590c'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(p[0], p[1], 2.5 * k, 0, Math.PI * 2); ctx.fillStyle = '#e8590c'; ctx.fill(); });
+  ctx.restore();
+}
+// a finished picture of the deck on the photo, no dots. crop: cut to 16:9 round the deck, the shape the online quote shows.
+function photoImage(d, g, w, crop){
+  const P = photoOf(d), im = P && photoImg(P); if (!im) return null;
+  const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * im.naturalHeight / im.naturalWidth);
+  dzPhotoRender(c, d, g, false);
+  if (!crop) return c.toDataURL('image/jpeg', 0.88);
+  const ch = Math.round(w * 9 / 16); if (ch >= c.height) return c.toDataURL('image/jpeg', 0.88);
+  const my = P.dots.reduce((s, q) => s + q[1], 0) / 4 * c.height - ch * 0.6, y0 = Math.max(0, Math.min(c.height - ch, my));
+  const o = document.createElement('canvas'); o.width = w; o.height = ch; o.getContext('2d').drawImage(c, 0, y0, w, ch, 0, 0, w, ch);
+  return o.toDataURL('image/jpeg', 0.88);
+}
+// a picture from a phone or the website, shrunk to 1600px so it syncs quickly, then put on the design
+function setYardPhoto(d, blob){
+  const img = new Image(), url = URL.createObjectURL(blob);
+  img.onload = () => {
+    const sc = Math.min(1, 1600 / Math.max(img.width, img.height, 1)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.width * sc)); c.height = Math.max(1, Math.round(img.height * sc));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+    const r = levelRoot(d), old = r.photo || {};
+    r.photo = {src: c.toDataURL('image/jpeg', 0.72), dots: PHOTO_DOTS.map(p => p.slice()), rot: old.rot || 0, quote: old.quote !== false};
+    touch(r); dz3mode = 'photo'; dzDots = true;
+    document.querySelectorAll('[data-act="dz3mode"]').forEach(x => x.classList.toggle('on', x.dataset.m === 'photo'));
+    dz3Draw(); toast('Photo added. Drag the 4 orange dots to where the deck\'s corners will sit on the ground.');
+  };
+  img.onerror = () => { URL.revokeObjectURL(url); toast('Couldn\'t read that picture. Try a JPG or PNG.'); };
+  img.src = url;
+}
+function dzPhotoBar(d){
+  const bar = $('#dz3photo'); if (!bar) return;
+  const P = photoOf(d), r = levelRoot(d), l = r.leadId ? find(r.leadId) : null, web = l && Array.isArray(l.photos) && l.photos.length && signedIn();
+  const key = [dz3mode, !!P, dzDots, P && P.quote, P && P.src.length, web].join('|'); if (bar.dataset.k === key) return; bar.dataset.k = key;
+  if (dz3mode !== 'photo') { bar.innerHTML = ''; return; }
+  const pick = '<label class="btn small' + (P ? '' : ' primary') + '" style="cursor:pointer">' + (P ? 'Change photo' : 'Choose a photo') + '<input type="file" accept="image/*" data-dzphoto hidden></label>' +
+    (web ? '<button type="button" class="btn small" data-act="dzPhotoWeb">Use a photo they sent from the website</button>' : '');
+  bar.innerHTML = !P ? '<p class="sub" style="margin:8px 0">Take a photo of the client\'s yard from where you\'d show off the finished deck, with the spot it goes in clear to see. Then line the deck up on it.</p>' + pick + '<div id="dzWebPics"></div>' :
+    '<p class="sub" style="margin:8px 0">Drag the 4 orange dots to where the deck\'s outside corners will sit on the ground. The sides are labelled with their lengths. If the deck faces the wrong way, use Turn the deck.</p>' +
+    '<div class="d3bar"><button type="button" class="btn small" data-act="dzPhotoRot">Turn the deck</button><button type="button" class="btn small" data-act="dzPhotoDots">' + (dzDots ? 'Hide the dots' : 'Show the dots') + '</button>' + pick +
+    '<button type="button" class="btn small danger" data-act="dzPhotoDel">Remove photo</button></div>' +
+    '<div class="checks"><label><input type="checkbox" data-dzphotoq' + (P.quote !== false ? ' checked' : '') + '> Show the deck on this photo in the client\'s online quote and on the plan pack cover</label></div><div id="dzWebPics"></div>';
+}
+async function dzPhotoWeb(d){
+  const box = $('#dzWebPics'), r = levelRoot(d), l = r.leadId ? find(r.leadId) : null; if (!box || !l) return;
+  box.innerHTML = '<p class="sub">Loading their photos...</p>';
+  try {
+    const token = await getToken(), res = await sbFetch('/storage/v1/object/sign/lead-photos', {method: 'POST', body: {expiresIn: 3600, paths: l.photos}}, token);
+    box.innerHTML = '<p class="sub" style="margin:8px 0 4px">Tap the one to use.</p>' + (res.filter(x => x.signedURL).map(x => { const u = SB_URL + '/storage/v1' + x.signedURL;
+      return '<button type="button" data-act="dzPhotoPick" data-u="' + esc(u) + '" style="border:0;padding:0;margin:0 2% 8px 0;width:31%;background:none;cursor:pointer"><img src="' + esc(u) + '" alt="Photo from ' + esc(l.name) + '" style="width:100%;border-radius:8px;aspect-ratio:1;object-fit:cover"></button>'; }).join('') || '<p class="sub">No photos found.</p>');
+  } catch (e) { box.innerHTML = '<p class="sub">Couldn\'t load their photos. Check you\'re online and signed in.</p>'; }
+}
 function dz3Bind(){
   const cv = $('#dz3'); if (!cv || cv.dataset.bound) return; cv.dataset.bound = '1';
-  const pts = new Map(); let pinch = 0, raf = 0;
+  const pts = new Map(); let pinch = 0, raf = 0, drag = -1;
   const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; dz3Draw(); }); };
-  cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); e.preventDefault(); });
+  const at = e => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left) / b.width, (e.clientY - b.top) / b.height, b]; };
+  cv.addEventListener('pointerdown', e => {
+    if (dz3mode === 'photo') { // in photo mode the dots move, the view doesn't spin
+      const d = curDesign(), P = d && photoOf(d); drag = -1; if (!P || !dzDots) return;
+      const [u, v, b] = at(e); let best = 30;
+      P.dots.forEach((q, i) => { const dd = Math.hypot((q[0] - u) * b.width, (q[1] - v) * b.height); if (dd < best) { best = dd; drag = i; } });
+      if (drag >= 0) { cv.setPointerCapture(e.pointerId); e.preventDefault(); }
+      return;
+    }
+    cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); e.preventDefault(); });
   cv.addEventListener('pointermove', e => {
+    if (dz3mode === 'photo') {
+      if (drag < 0) return; const d = curDesign(), P = d && photoOf(d); if (!P) return;
+      const [u, v] = at(e); P.dots[drag] = [Math.max(0, Math.min(1, u)), Math.max(0, Math.min(1, v))]; redraw(); return;
+    }
     if (!pts.has(e.pointerId) || !dz3cam) return;
     const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (pts.size === 1) {
@@ -2160,9 +2317,9 @@ function dz3Bind(){
     }
     redraw();
   });
-  const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; };
+  const end = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch = 0; if (drag >= 0) { drag = -1; const d = curDesign(); if (d) touch(levelRoot(d)); } };
   cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
-  cv.addEventListener('wheel', e => { if (!dz3cam) return; e.preventDefault(); dz3cam.dist = Math.max(1500, Math.min(80000, dz3cam.dist * Math.exp(e.deltaY * 0.0012))); redraw(); }, {passive: false});
+  cv.addEventListener('wheel', e => { if (!dz3cam || dz3mode === 'photo') return; e.preventDefault(); dz3cam.dist = Math.max(1500, Math.min(80000, dz3cam.dist * Math.exp(e.deltaY * 0.0012))); redraw(); }, {passive: false});
 }
 window.addEventListener('resize', () => { if (view === 'design' && dzLayer === '3d') dz3Draw(); });
 
@@ -2272,9 +2429,11 @@ function optionsTableHtml(d, forClient){
 }
 async function createShare(d){
   const r = levelRoot(d), l = r.leadId ? find(r.leadId) : null, B = state.settings.biz || {};
-  const A0 = dzCalcAll(r), g0 = dzCalc(r), P = boardOptionPrices(r);
+  const A0 = dzCalcAll(r), g0 = dzCalc(r), P = boardOptionPrices(r), YP = photoOf(r), onPhoto = YP && YP.quote !== false && await photoReady(YP);
   const options = P.map(p => withBoard(r, p.id, () => {
-    const g = dzCalc(r);
+    const g = dzCalc(r), pic = onPhoto && photoImage(r, g, 1200, true);
+    if (pic) return {id: p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
+      extras: p.extras.map(e => ({key: e.key, name: e.name, ex: e.ex})), img: pic};
     return {id: p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
       extras: p.extras.map(e => ({key: e.key, name: e.name, ex: e.ex})), img: dz3Image(r, g, 'finished', 1200, 675)};
   }));
@@ -2710,8 +2869,8 @@ function dzRefresh(){
   const plan = $('#dzPlan');
   if (plan && dzLayer === '3d') {
     if (!$('#dz3')) plan.innerHTML = '<div class="d3wrap"><canvas id="dz3" aria-label="3D view of the deck"></canvas></div>' +
-      '<div class="d3bar"><div class="segbtn">' + [['finished','Finished deck'],['evening','Evening'],['frame','Frame only']].map(m => '<button type="button" data-act="dz3mode" data-m="' + m[0] + '"' + (dz3mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
-      '<button type="button" class="btn small" data-act="dz3reset">Reset view</button><button type="button" class="btn small" data-act="dz3save">Save picture</button></div>';
+      '<div class="d3bar"><div class="segbtn">' + [['finished','Finished deck'],['evening','Evening'],['frame','Frame only'],['photo','On a photo']].filter(m => m[0] !== 'photo' || !d.drawing).map(m => '<button type="button" data-act="dz3mode" data-m="' + m[0] + '"' + (dz3mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+      '<button type="button" class="btn small" data-act="dz3reset">Reset view</button><button type="button" class="btn small" data-act="dz3save">Save picture</button></div><div id="dz3photo"></div>';
     dz3Bind(); dz3Draw();
   } else if (plan && dzLayer === 'levels') plan.innerHTML = levelsSvg(d);
   else if (plan && dzLayer === 'steps') plan.innerHTML = stepsHtml(d, g);
@@ -3075,7 +3234,7 @@ function coverSheet(r, list){
   const facts = [['Deck', m2(A.area) + ' m²' + (L.length > 1 ? ' over ' + L.length + ' levels' : '')], ['Height', L.map(x => mm(x.height) + 'mm').join(', ') + ' to top of boards'],
     ['Boards', g.bp.name], ['Frame', String(g.jSize).replace('x', ' x ') + ' joists on ' + g.bLabel + ' bearers, H3 MGP10']];
   return sheetPage('Cover and drawing list', r, '<div style="display:grid;grid-template-columns:1.5fr 1fr;gap:6mm;width:100%;align-items:start">' +
-    '<img class="r3" style="margin:0;max-height:100mm" src="' + dz3Image(r, g, 'finished', 1400, 900) + '" alt="3D view of the deck">' +
+    '<img class="r3" style="margin:0;max-height:100mm;object-fit:contain" src="' + ((photoOf(r) && photoOf(r).quote !== false && photoImage(r, g, 1400)) || dz3Image(r, g, 'finished', 1400, 900)) + '" alt="3D view of the deck">' +
     '<div><div style="font-size:26px;font-weight:bold;line-height:1.1;margin-bottom:2mm">Deck plans</div><div style="font-size:15px;margin-bottom:4mm">' + esc(r.name) + (l ? '<br>' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') : '') + '</div>' +
     '<table class="tight"><tbody>' + facts.map(f => '<tr><th>' + f[0] + '</th><td>' + esc(f[1]) + '</td></tr>').join('') + '</tbody></table>' +
     '<h3 style="margin:3mm 0 2px">Drawings in this set</h3>' + drawList(['Cover and drawing list'].concat(list.map(s => s[0]))) + '</div></div>');
@@ -4383,8 +4542,15 @@ document.addEventListener('click', e => {
     }
     case 'dzPrint': { const dd = curDesign(); if (dd && dd.drawing) { toast('Finish drawing the deck shape first.'); break; } } dzPrint(b.dataset.kind); break;
     case 'dz3mode': dz3mode = b.dataset.m; b.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); dz3Draw(); break;
-    case 'dz3reset': dz3cam = null; dz3Draw(); break;
-    case 'dz3save': { const d = curDesign(), cv = $('#dz3'); if (!d || !cv) break; const a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = (d.name || 'deck').replace(/[^\w\- ]+/g, '') + ' 3D.png'; document.body.appendChild(a); a.click(); a.remove(); break; }
+    case 'dz3reset': { const d = curDesign(), P = d && photoOf(d); if (dz3mode === 'photo' && P) { P.dots = PHOTO_DOTS.map(p => p.slice()); touch(levelRoot(d)); } else dz3cam = null; dz3Draw(); break; }
+    case 'dzPhotoRot': { const d = curDesign(), P = d && photoOf(d); if (P) { P.rot = ((+P.rot || 0) + 1) % 4; touch(levelRoot(d)); dz3Draw(); } break; }
+    case 'dzPhotoDots': dzDots = !dzDots; dz3Draw(); break;
+    case 'dzPhotoDel': { const d = curDesign(); if (!d || !confirm('Remove the yard photo from this design?')) break; delete levelRoot(d).photo; touch(levelRoot(d)); dz3Draw(); break; }
+    case 'dzPhotoWeb': { const d = curDesign(); if (d) dzPhotoWeb(d); break; }
+    case 'dzPhotoPick': { const d = curDesign(); if (!d) break; toast('Loading the photo...');
+      fetch(b.dataset.u).then(r => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(bl => setYardPhoto(d, bl)).catch(() => toast('Couldn\'t load that photo. Try again.')); break; }
+    case 'dz3save': { const d = curDesign(), cv = $('#dz3'); if (!d || !cv) break; const a = document.createElement('a');
+      const pic = dz3mode === 'photo' && photoOf(d) ? photoImage(d, dzCalc(d), 1600) : null; a.href = pic || cv.toDataURL('image/png'); a.download = (d.name || 'deck').replace(/[^\w\- ]+/g, '') + (pic ? ' on photo.jpg' : ' 3D.png'); document.body.appendChild(a); a.click(); a.remove(); break; }
     case 'dzMid': case 'dzAddStep': case 'dzDelStep': case 'dzAddExtra': case 'dzDelExtra': case 'dzAddHole': case 'dzDelHole': case 'dzDrawHole': case 'dzDelCorner': case 'dzDup': case 'dzDel': case 'dzUse':
     case 'dzAddBreak': case 'dzDelBreak': case 'dzAutoBreak': case 'dzAddBear': case 'dzDelBear': case 'dzAutoBear': {
       const d = curDesign(); if (!d) break;
@@ -4498,6 +4664,12 @@ document.addEventListener('change', e => {
     if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : p[1] === 'opt' ? el.checked : +el.value || 0; }
     touch(d); dzRefresh(); return;
   }
+  if (el.dataset.dzphoto !== undefined) {
+    const d = curDesign(), file = el.files && el.files[0]; if (!d || !file) return;
+    if (!/^image\//.test(file.type)) { toast('That isn\'t a picture. Pick a photo of the yard.'); return; }
+    setYardPhoto(d, file); return;
+  }
+  if (el.dataset.dzphotoq !== undefined) { const d = curDesign(), P = d && photoOf(d); if (P) { P.quote = el.checked; touch(levelRoot(d)); } return; }
   if (el.dataset.bizlogo !== undefined) {
     const file = el.files && el.files[0]; if (!file) return;
     if (!/^image\//.test(file.type)) { toast('That isn\'t a picture. Pick your logo image.'); return; }
