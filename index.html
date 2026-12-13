@@ -1138,15 +1138,18 @@ function cutListHtml(g, print){
   return h + '<p class="meta" style="margin-top:6px">Lengths in mm, edge to edge as drawn, allowing 5mm per saw cut. Where joists sit between rim joists, take the rim thickness off each end. Check on site before cutting.</p>';
 }
 
-// where breaker boards go by default: one every 5.4m (your setting) measured from the start edge of the deck,
-// spread evenly instead if that would leave a short offcut-sized piece at the far end
-function autoBreaks(w, every, cover, fw){
-  fw = fw || 0;
-  const field = w - 2 * fw; if (field <= every) return [];
+// where breaker boards go by default: one every 5.4m (your setting) measured from the start edge of the deck.
+// boardLen = the stock length of set-length boards (0 for random length). A run that fits in one board
+// (allowing 50mm to square the ends) needs no breaker, even if it's over the 5.4m setting.
+// If that leaves a short piece at the far end, the breakers are spread evenly only when two of the even pieces
+// still come out of one board; otherwise the short piece stays, as it's cut from offcuts and costs no extra boards.
+function autoBreaks(w, every, cover, fw, boardLen){
+  fw = fw || 0; boardLen = +boardLen || 0;
+  const field = w - 2 * fw; if (field <= Math.max(every, boardLen - 50)) return [];
   const n = Math.ceil((field + cover) / (every + cover)) - 1, out = [];
   for (let k = 1; k <= n; k++) out.push(k * every + (k - 1) * cover);
-  const last = w - fw - (out[n - 1] + cover);
-  if (last < 1000) { const piece = (field - n * cover) / (n + 1); out.length = 0; for (let k = 1; k <= n; k++) out.push(Math.round((fw + k * piece + (k - 1) * cover) / 50) * 50); }
+  const last = w - fw - (out[n - 1] + cover), piece = (field - n * cover) / (n + 1);
+  if (last < 1000 && (!boardLen || 2 * piece + 5 <= boardLen)) { out.length = 0; for (let k = 1; k <= n; k++) out.push(Math.round((fw + k * piece + (k - 1) * cover) / 50) * 50); }
   return out;
 }
 // a repeatable random number list, so a design always draws the same board lengths
@@ -1201,7 +1204,7 @@ function dzCalc(d){
   }
   // breaker boards: a board laid across the run, measured from the start edge of the deck along the boards
   const bw = cover - gap, brkAuto = !Array.isArray(d.breaks), every = +R.breakEvery || 5400;
-  let brk = brkAuto ? autoBreaks(bb.w, every, cover, fw) : d.breaks.map(Number);
+  let brk = brkAuto ? autoBreaks(bb.w, every, cover, fw, byLm ? 0 : (bp.len || 0) * 1000) : d.breaks.map(Number);
   brk = brk.filter(p => p >= 300 && p <= bb.w - bw - 300).sort((a, b) => a - b);
   const breakers = brk.map(p => { const x = bb.x0 + p, c = x + bw / 2; return {p: p, x: x, c: c, segs: fw ? erodedCut(P, false, c, fw) : cutAt(P, false, c)}; }).filter(b => b.segs.length);
   if (breakers.length) rows.forEach(r => {
