@@ -2199,12 +2199,12 @@ function shareable(d){ return boardChoices(d).length > 1 || optionalItems(d).len
 function optionsTableHtml(d, forClient){
   const P = boardOptionPrices(d), gst = n => Math.round(n * (1 + GST_RATE)), cur = levelRoot(d).board; let h = '';
   if (P.length > 1) h += (forClient ? '<h2>Decking options</h2><p>The price above is for ' + esc(P[0].name.replace(/, \d.*$/, '')) + '. The same deck in the other boards:</p>' : '<h3 style="margin:14px 0 6px">Board options for the client</h3>') +
-    '<div class="tablewrap"><table><thead><tr><th>Boards</th><th>Ex GST</th><th>Per m² ex GST</th><th>Inc GST</th></tr></thead><tbody>' +
-    P.map(p => '<tr><td>' + (p.id === cur ? '<b>' + esc(p.name) + '</b>' + (forClient ? '' : ' <span class="meta">(main price)</span>') : esc(p.name)) + '</td><td>' + cash(p.ex) + '</td><td>' + cash(p.perM2) + '</td><td>' + cash(gst(p.ex)) + '</td></tr>').join('') + '</tbody></table></div>';
+    '<div class="tablewrap"><table><thead><tr><th>Boards</th><th>Price + GST</th><th>Per m² + GST</th></tr></thead><tbody>' +
+    P.map(p => '<tr><td>' + (p.id === cur ? '<b>' + esc(p.name) + '</b>' + (forClient ? '' : ' <span class="meta">(main price)</span>') : esc(p.name)) + '</td><td>' + cash(p.ex) + '</td><td>' + cash(p.perM2) + '</td></tr>').join('') + '</tbody></table></div>';
   const X = P[0] ? P[0].extras : [];
   if (X.length) h += (forClient ? '<h2>Optional extras</h2><p>Not included in the price above. Add any of these:</p>' : '<h3 style="margin:14px 0 6px">Optional extras <span class="meta">(not in the price above)</span></h3>') +
-    '<div class="tablewrap"><table><thead><tr><th>Item</th><th>Ex GST</th><th>Inc GST</th></tr></thead><tbody>' +
-    X.map(e => '<tr><td>' + esc(e.name) + '</td><td>+ ' + cash(e.ex) + '</td><td>+ ' + cash(gst(e.ex)) + '</td></tr>').join('') + '</tbody></table></div>' +
+    '<div class="tablewrap"><table><thead><tr><th>Item</th><th>Price + GST</th></tr></thead><tbody>' +
+    X.map(e => '<tr><td>' + esc(e.name) + '</td><td>+ ' + cash(e.ex) + '</td></tr>').join('') + '</tbody></table></div>' +
     (P.length > 1 && P.some(p => p.extras.length !== X.length || p.extras.some((e, i) => !X[i] || X[i].ex !== e.ex)) ? '<p class="meta">Extras priced for ' + esc(P[0].name.replace(/, \d.*$/, '')) + '. They can differ a little with other boards' + (X.some(e => e.key === 'oil') ? ', and oiling is for timber boards only' : '') + '.</p>' : '');
   return h;
 }
@@ -2227,7 +2227,7 @@ async function createShare(d){
   const id = rows && rows[0] && rows[0].id; if (!id) throw new Error('No link came back');
   snap();
   r.share = {id: id, at: today(), exp: exp.toISOString().slice(0, 10), opts: options.map(o => ({id: o.id, name: o.name, ex: o.ex})), extras: (options[0] ? options[0].extras : []).map(e => ({name: e.name, ex: e.ex}))};
-  if (l) logIt(l, 'Online quote link made: ' + options.map(o => o.name + ' ' + money(Math.round(o.ex * (1 + GST_RATE)))).join(', ') + ' inc GST' + (r.share.extras.length ? ', optional ' + r.share.extras.map(e => e.name).join(', ') : ''), false);
+  if (l) logIt(l, 'Online quote link made: ' + options.map(o => o.name + ' ' + money(o.ex)).join(', ') + ' + GST' + (r.share.extras.length ? ', optional ' + r.share.extras.map(e => e.name).join(', ') : ''), false);
   touch(r);
   return r.share;
 }
@@ -2253,7 +2253,7 @@ function shareModal(d){
       (s.depositClaimed ? ' Client says the deposit was sent on ' + esc(s.depositClaimed) + ', ref ' + depositRef(s.id) + '.' : ' Deposit not sent yet.') + '</p>' : '') +
     ((B.bank || '').trim() ? '' : '<p class="warnline">No payment details yet, so the client won\'t see a Pay deposit button. Add them in Settings, under Business details for quotes and drawings, in the Payment details box.</p>') +
     '<p class="meta">Deposit reference for this quote: <b>' + depositRef(s.id) + '</b></p>' +
-    '<p>Made on ' + esc(s.at) + ', works until ' + esc(s.exp) + '. Boards: ' + s.opts.map(o => esc(o.name) + ' ' + cash(Math.round(o.ex * (1 + GST_RATE)))).join(', ') + ' inc GST.' +
+    '<p>Made on ' + esc(s.at) + ', works until ' + esc(s.exp) + '. Boards: ' + s.opts.map(o => esc(o.name) + ' ' + cash(o.ex)).join(', ') + ' + GST.' +
       (nX ? ' Optional extras: ' + s.extras.map(e => esc(e.name) + ' + ' + cash(Math.round(e.ex * (1 + GST_RATE)))).join(', ') + '.' : '') + '</p>' +
     '<label>Link<input type="text" readonly value="' + esc(link) + '" id="dzShareLink"></label>' +
     '<div class="actions" style="flex-wrap:wrap"><button type="button" class="btn primary" data-act="dzShareCopy">Copy link</button><a class="btn" href="' + esc(sms) + '">Text it</a><a class="btn" href="' + esc(mail) + '">Email it</a><a class="btn" href="' + esc(link) + '" target="_blank" rel="noopener">Open it</a></div>' +
@@ -2299,13 +2299,13 @@ async function pullAccepted(token){
   rows.forEach(row => {
     const ch = row.choice || {}, o = (row.opts || []).find(x => x.id === ch.option); done.push(row.id); if (!o) return;
     const X = (o.extras || []).filter(e => (ch.extras || []).indexOf(e.key) >= 0);
-    const inc = Math.round((o.ex + X.reduce((s, e) => s + e.ex, 0)) * (1 + GST_RATE)), who = ch.name ? ' (accepted by ' + ch.name + ')' : '';
+    const exP = Math.round(o.ex + X.reduce((s, e) => s + e.ex, 0)), who = ch.name ? ' (accepted by ' + ch.name + ')' : '';
     const what = o.name + (X.length ? ' with ' + X.map(e => e.name).join(', ') : '') + ((o.extras || []).length && !X.length ? ', no extras' : '');
     const d = state.designs.find(x => x.id === row.design_id);
     if (d) { const r = levelRoot(d); snap(); applyChoice(r, o.id, X.map(e => e.key)); if (r.share && r.share.id === row.id) r.share.accepted = {at: String(row.accepted_at).slice(0, 10), name: what}; }
     const l = row.lead_id ? find(row.lead_id) : null;
-    if (l) { l.quoteAmount = inc; logIt(l, 'Client accepted the online quote: ' + what + ', ' + money(inc) + ' inc GST' + who, false); }
-    toast((l ? first(l) : 'A client') + ' accepted the online quote: ' + what + ', ' + money(inc) + ' inc GST.');
+    if (l) { l.quoteAmount = exP; logIt(l, 'Client accepted the online quote: ' + what + ', ' + money(exP) + ' + GST' + who, false); }
+    toast((l ? first(l) : 'A client') + ' accepted the online quote: ' + what + ', ' + money(exP) + ' + GST.');
   });
   save(); render();
   await sbFetch('/rest/v1/shared_quotes?id=in.(' + done.join(',') + ')', {method: 'PATCH', body: {applied_at: new Date().toISOString()}, headers: {Prefer: 'return=minimal'}}, token);
@@ -2438,7 +2438,7 @@ function renderDesigns(){
     const l = x.leadId ? find(x.leadId) : null, g = dzCalcAll(x), nLv = levelsOf(x).length, kindTxt = (nLv > 1 ? nLv + ' levels · ' : '') + (x.kind === 'resto' ? 'Restoration · ' : x.kind === 'redeck' ? 'Re-deck · ' : ''), bpName = (x.drawing ? '' : dzCalc(x).bp.name);
     if (x.drawing) return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + kindTxt + (l ? esc(l.name) + ' · ' : '') + 'Shape not drawn yet</span><span class="right">' + nice(x.updated) + '</span></div>';
     return '<div class="li"><span class="name" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</span><span class="meta">' + kindTxt + (l ? esc(l.name) + ' · ' : '') + m2(g.area) + ' m² · ' + esc(bpName.replace(/, \d.*$/, '')) + '</span>' +
-      '<span class="right"><b>' + cash(Math.round(g.subEx)) + '</b> ex GST · ' + nice(x.updated) + '</span></div>';
+      '<span class="right"><b>' + cash(Math.round(g.subEx)) + '</b> + GST · ' + nice(x.updated) + '</span></div>';
   }).join('') + '</div>';
 }
 function renderDesign(){
@@ -2525,7 +2525,7 @@ function renderDesign(){
           dzEdges(d).filter(e => !e.house).map(e => '<label class="chip' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzbal="' + e.i + '"' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' checked' : '') + '> Side ' + (e.i + 1) + ': ' + esc(e.label) + '</label>').join('') + '</div>' +
           (picked ? '<p class="sub" style="margin:6px 0 0"><b>' + (Math.round(BR.total / 100) / 10) + 'm</b> of balustrade, ' + BR.postCount + ' posts (corner posts shared).</p>' : '') + (picked || +d.balustrade ? '<div class="checks"><label><input type="checkbox" data-dz="optBal"' + (d.optBal ? ' checked' : '') + '> Balustrade is optional for the client</label></div>' : ''); })() +
       '<div class="grid3" style="margin-top:12px">' + (Array.isArray(d.balSides) && d.balSides.length ? '' : f('Or balustrade metres (placed for you)', num('balustrade', d.balustrade, 0.1))) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>')) +
-    '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced ex GST. Tick Optional to let the client choose it on the online quote.</p>' +
+    '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced + GST. Tick Optional to let the client choose it on the online quote.</p>' +
       d.extras.map((x, i) => '<div class="grid3 rowin">' + f('What', '<input data-dzextra="' + i + ':desc" value="' + esc(x.desc) + '">') + f('Qty', '<input type="number" data-dzextra="' + i + ':qty" value="' + (x.qty || '') + '" step="any">') +
         f('Price each ($)', '<input type="number" data-dzextra="' + i + ':price" value="' + (x.price || '') + '" step="any">') + '<label class="chk" style="align-self:end"><input type="checkbox" data-dzextra="' + i + ':opt"' + (x.opt ? ' checked' : '') + '> Optional</label>' + '<button type="button" class="btn small danger" data-act="dzDelExtra" data-i="' + i + '">Remove</button></div>').join('') +
       '<button type="button" class="btn small" data-act="dzAddExtra">+ Add an item</button></section>' +
@@ -2588,7 +2588,7 @@ function actualsHtml(d, g, R){
   const area = Math.max(g.area, 0.1), r = v => cash(Math.round(v));
   const row = (label, val, note) => '<tr><td>' + label + (note ? '<div class="meta">' + note + '</div>' : '') + '</td><td>' + val + '</td></tr>';
   const diff = v => (v >= 0 ? '+' : '−') + r(Math.abs(v));
-  let h = '<div class="tablewrap" style="margin-top:10px"><table class="acttab"><thead><tr><th>Job actuals (ex GST)</th><th>Actual</th></tr></thead><tbody>' +
+  let h = '<div class="tablewrap" style="margin-top:10px"><table class="acttab"><thead><tr><th>Job actuals (+ GST)</th><th>Actual</th></tr></thead><tbody>' +
     row('Materials', +a.mat ? r(matEx) : '<span class="meta">not entered</span>', 'quoted ' + r(g.matSell) + (+a.mat ? ', ' + diff(matEx - g.matSell) : '')) +
     row('Other costs', r(otherEx), 'skips, hire, extra runs') +
     row('Time on site', hours ? hours + ' hrs' : '<span class="meta">not entered</span>', hours ? a.days + ' days × ' + a.crew + ' people × ' + a.hrs + ' hrs' : '') +
@@ -2612,22 +2612,22 @@ function dzQty(d, g){
   if (g.warn.length) h += g.warn.map(w => '<p class="warnline">' + esc(w) + '</p>').join('');
   if (!g.resto) h += optionsTableHtml(d, false);
   if (g.resto) h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim) + 'mm around') + tile(g.resto.tins + ' x 10L', esc(g.resto.oilName), Math.ceil(g.resto.litres) + 'L for ' + g.resto.coats + ' coat' + pl(g.resto.coats)) +
-    tile(g.resto.replace ? g.resto.replace + 'm' : 'None', 'Boards to replace', '') + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
+    tile(g.resto.replace ? g.resto.replace + 'm' : 'None', 'Boards to replace', '') + tile(cash(Math.round(g.subEx)), 'Quote price + GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² + GST') + '</div>';
   else if (d.kind === 'redeck') h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim) + 'mm around') + tile(g.rows.length, 'Rows of boards', esc(g.bp.name.replace(/, \d.*$/, ''))) +
-    tile(g.draw.breakers.length || 'None', 'Breaker boards', 'longest run ' + mm(g.longest)) + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
+    tile(g.draw.breakers.length || 'None', 'Breaker boards', 'longest run ' + mm(g.longest)) + tile(cash(Math.round(g.subEx)), 'Quote price + GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² + GST') + '</div>';
   else h += '<div class="tiles">' + tile(m2(g.area) + ' m²', 'Deck area', mm(g.perim / 1000 * 1000) + 'mm around') + tile(g.joistCount + ' + rims', 'Joists ' + g.jSize, '@ ' + mm(g.jGap) + 'mm') +
-    tile(g.bearerCount, 'Bearers ' + g.bLabel, 'max joist span ' + mm(g.spanUsed[1])) + tile(g.footCount, 'Footings', g.stirrup) + tile(cash(Math.round(g.subEx)), 'Quote price ex GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² ex GST') + '</div>';
-  h += '<div class="tablewrap"><table><thead><tr><th>Materials (Decking Perth, ex GST)</th><th>Qty</th><th></th><th>Each ex GST</th><th>Cost ex GST</th></tr></thead><tbody>' +
+    tile(g.bearerCount, 'Bearers ' + g.bLabel, 'max joist span ' + mm(g.spanUsed[1])) + tile(g.footCount, 'Footings', g.stirrup) + tile(cash(Math.round(g.subEx)), 'Quote price + GST', cash(Math.round(g.subEx / Math.max(g.area, 0.1))) + ' per m² + GST') + '</div>';
+  h += '<div class="tablewrap"><table><thead><tr><th>Materials (Decking Perth, + GST)</th><th>Qty</th><th></th><th>Each + GST</th><th>Cost + GST</th></tr></thead><tbody>' +
     g.lines.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(Math.round(l.each / (1 + GST_RATE) * 100) / 100) + '</td><td>' + cash(Math.round(l.cost / (1 + GST_RATE) * 100) / 100) + '</td></tr>').join('') +
-    '<tr><td colspan="4"><b>Materials cost ex GST</b> <span class="meta">(' + cash(Math.round(g.matInc)) + ' inc GST at the counter)' + (+R.markup ? ', plus ' + R.markup + '% markup on the quote' : '') + '</span></td><td><b>' + cash(Math.round(g.matEx)) + '</b></td></tr></tbody></table></div>' +
+    '<tr><td colspan="4"><b>Materials cost + GST</b> <span class="meta">(' + cash(Math.round(g.matInc)) + ' inc GST at the counter)' + (+R.markup ? ', plus ' + R.markup + '% markup on the quote' : '') + '</span></td><td><b>' + cash(Math.round(g.matEx)) + '</b></td></tr></tbody></table></div>' +
     (g.cuts && g.cuts.length ? '<details class="cutdet" style="margin-top:10px"><summary><b>Cutting list: joists and bearers</b></summary>' + cutListHtml(g) + '</details>' : '');
-  h += '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Labour and other items (ex GST)</th><th>Qty</th><th></th><th>Rate</th><th>Total</th></tr></thead><tbody>' +
+  h += '<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Labour and other items (+ GST)</th><th>Qty</th><th></th><th>Rate</th><th>Total</th></tr></thead><tbody>' +
     (g.labour.map(l => '<tr><td>' + esc(l.name) + '</td><td>' + l.qty + '</td><td class="meta">' + l.unit + '</td><td>' + cash(l.rate) + '</td><td>' + cash(Math.round(l.total)) + '</td></tr>').join('') || '<tr><td colspan="5" class="meta">No labour rates set.</td></tr>') +
     '</tbody></table></div>';
   h += '<div class="tablewrap" style="margin-top:10px"><table><tbody>' +
-    '<tr><td>Materials' + (+R.markup ? ' with markup' : ' at list price') + ', ex GST</td><td>' + cash(Math.round(g.matSell)) + '</td></tr>' +
-    '<tr><td>Labour and items, ex GST</td><td>' + cash(Math.round(g.labEx)) + '</td></tr>' +
-    '<tr><td><b>Quote price ex GST</b></td><td><b>' + cash(Math.round(g.subEx)) + '</b></td></tr>' +
+    '<tr><td>Materials' + (+R.markup ? ' with markup' : ' at list price') + ', + GST</td><td>' + cash(Math.round(g.matSell)) + '</td></tr>' +
+    '<tr><td>Labour and items, + GST</td><td>' + cash(Math.round(g.labEx)) + '</td></tr>' +
+    '<tr><td><b>Quote price + GST</b></td><td><b>' + cash(Math.round(g.subEx)) + '</b></td></tr>' +
     '<tr><td class="meta">GST</td><td class="meta">' + cash(g.total - Math.round(g.subEx)) + '</td></tr>' +
     '<tr><td class="meta">Total inc GST</td><td class="meta">' + cash(g.total) + '</td></tr>' +
     '<tr><td class="meta">Margin over cost (materials markup plus labour)</td><td class="meta">' + cash(Math.round(g.subEx - g.matEx)) + '</td></tr></tbody></table></div>' +
@@ -2674,7 +2674,7 @@ function renderPrices(){
   const ex = v => Math.round(v / (1 + GST_RATE) * 100) / 100; // prices are kept inc GST (as the store shows them) but shown and typed ex GST
   const inp = (key, v) => '<input type="number" step="0.01" min="0" data-price="' + key + '" value="' + (P[key] != null && P[key] !== '' ? ex(P[key]) : '') + '" placeholder="' + ex(v) + '" class="pricein">';
   let h = '<div class="viewhead"><div><button type="button" class="linkbtn" data-act="dzBack">&lsaquo; Designs</button><h1 style="margin-top:4px">Price list and rules</h1>' +
-    '<p class="sub" style="margin:0">Supplier prices are Decking Perth\'s online store on ' + PRICE_DATE + ', shown ex GST. Type over any price (ex GST) to use your own. Leave a box blank to go back to the store price.</p></div></div>';
+    '<p class="sub" style="margin:0">Supplier prices are Decking Perth\'s online store on ' + PRICE_DATE + ', shown + GST. Type over any price (+ GST) to use your own. Leave a box blank to go back to the store price.</p></div></div>';
   h += '<section class="panel narrowish"><h2>Your rates</h2><p class="sub">Ex GST. These are starting guesses, so put your real rates in.</p><div class="grid3">' +
     Object.keys(DEFAULT_RATES).map(k => '<label>' + RATE_TEXT[k] + '<input type="number" step="any" min="0" data-rate="' + k + '" value="' + RT[k] + '"></label>').join('') + '</div></section>';
   h += '<section class="panel narrowish"><h2>Building rules</h2><p class="warnline">Check these before you rely on a quote. The joist spans come from Hyne\'s MGP10 deck joist table (based on AS 1684, at 450mm centres, so your 400mm centres sit inside it). The bearer size and footing spacing are cautious starting points, not from a span table, so set them to what you build to.</p><div class="grid3">' +
@@ -2687,7 +2687,7 @@ function renderPrices(){
     Object.keys(JOIST_SPANS).map(k => '<tr><td>' + k + '</td><td>' + mm(JOIST_SPANS[k][0]) + '</td><td>' + mm(JOIST_SPANS[k][1]) + '</td></tr>').join('') + '</tbody></table></div></section>';
   cats.forEach(c => {
     const ks = Object.keys(PRODUCTS).filter(k => PRODUCTS[k].cat === c[0]);
-    h += '<section class="panel narrowish"><h2>' + c[1] + '</h2><div class="tablewrap"><table><thead><tr><th>Product</th><th>Size</th><th>Store price ex GST</th><th>Your price ex GST</th></tr></thead><tbody>';
+    h += '<section class="panel narrowish"><h2>' + c[1] + '</h2><div class="tablewrap"><table><thead><tr><th>Product</th><th>Size</th><th>Store price + GST</th><th>Your price + GST</th></tr></thead><tbody>';
     ks.forEach(k => {
       const p = PRODUCTS[k], multi = p.lengths || p.sizes;
       if (multi) Object.keys(multi).sort((a, b) => a - b).forEach(z => { h += '<tr><td>' + esc(p.name) + '</td><td>' + (p.lengths ? (+z).toFixed(1) + 'm' : z + 'mm') + '</td><td>' + cash(ex(multi[z])) + '</td><td>' + inp(k + '@' + (p.lengths ? (+z).toFixed(1) : z), multi[z]) + '</td></tr>'; });
@@ -3063,9 +3063,9 @@ function dzPrint(kind, dIn, sink){
   if (kind === 'order') {
     const grp = {}; A.lines.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
     openSheet('Materials: ' + d.name, '<div class="page">' + sheetHead('Materials list', d) +
-      Object.keys(grp).map(k => '<h2>' + esc(k) + '</h2><table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Each ex GST</th><th>Cost ex GST</th></tr></thead><tbody>' +
+      Object.keys(grp).map(k => '<h2>' + esc(k) + '</h2><table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th><th>Each + GST</th><th>Cost + GST</th></tr></thead><tbody>' +
         grp[k].map(x => '<tr><td>' + esc(x.name) + '</td><td>' + x.qty + '</td><td>' + x.unit + '</td><td>' + cash(Math.round(x.each / (1 + GST_RATE) * 100) / 100) + '</td><td>' + cash(Math.round(x.cost / (1 + GST_RATE) * 100) / 100) + '</td></tr>').join('') + '</tbody></table>').join('') +
-      (A.multi ? '<p class="meta">All ' + A.levels.length + ' levels together.</p>' : '') + '<p><b>Total ' + cash(Math.round(A.matEx)) + ' ex GST</b> (' + cash(Math.round(A.matInc)) + ' inc GST) <span class="meta">at Decking Perth online prices, ' + PRICE_DATE + '</span></p></div>');
+      (A.multi ? '<p class="meta">All ' + A.levels.length + ' levels together.</p>' : '') + '<p><b>Total ' + cash(Math.round(A.matEx)) + ' + GST</b> (' + cash(Math.round(A.matInc)) + ' inc GST) <span class="meta">at Decking Perth online prices, ' + PRICE_DATE + '</span></p></div>');
   }
   if (kind === 'client') {
     const text = baseQuoteText(d), ex = Math.round(A.subEx), dep = Math.round(ex / 2), gst = r => Math.round(r * (1 + GST_RATE));
@@ -3074,9 +3074,9 @@ function dzPrint(kind, dIn, sink){
       '<h2>Project overview</h2><p class="pre">' + esc(text) + '</p>' +
       '<img class="r3" src="' + dz3Image(d, g, 'finished', 1600, 900) + '" alt="3D view of the deck"><p class="meta">Artist\'s impression. Colours and finishes are a guide only.</p>' +
       (A.multi ? levelsSvg(d, {print: true}) : planSvg(d, g, {boards: true, dims: true, print: true})) +
-      '<table><tbody><tr><td><b>Price ex GST</b></td><td class="total">' + cash(ex) + '</td></tr>' +
-        (A.area > 0 ? '<tr><td>Price per m² ex GST</td><td>' + cash(Math.round(ex / A.area)) + ' <span class="meta">(' + m2(A.area) + ' m²)</span></td></tr>' : '') + '<tr><td>GST</td><td>' + cash(gst(ex) - ex) + '</td></tr><tr><td>Total inc GST</td><td>' + cash(gst(ex)) + '</td></tr>' +
-        '<tr><td>Deposit to secure your start date (50%)</td><td>' + cash(dep) + ' ex GST <span class="meta">(' + cash(gst(dep)) + ' inc GST)</span></td></tr><tr><td>Balance on completion</td><td>' + cash(ex - dep) + ' ex GST <span class="meta">(' + cash(gst(ex) - gst(dep)) + ' inc GST)</span></td></tr></tbody></table>' + optionsTableHtml(d, true) + qrBlock(B) +
+      '<table><tbody><tr><td><b>Price + GST</b></td><td class="total">' + cash(ex) + '</td></tr>' +
+        (A.area > 0 ? '<tr><td>Price per m² + GST</td><td>' + cash(Math.round(ex / A.area)) + ' <span class="meta">(' + m2(A.area) + ' m²)</span></td></tr>' : '') +
+        '<tr><td>Deposit to secure your start date (50%)</td><td>' + cash(dep) + ' + GST</td></tr><tr><td>Balance on completion</td><td>' + cash(ex - dep) + ' + GST</td></tr></tbody></table>' + optionsTableHtml(d, true) + qrBlock(B) +
       (B.terms ? '<h2>Terms</h2><div class="pre">' + esc(B.terms) + '</div>' : '') +
       (B.bank ? '<h2>Payment details</h2><div class="pre">' + esc(B.bank) + '</div>' : '') +
       '<div class="sign"><div>Name</div><div>Signature and date</div></div></div>');
@@ -3430,12 +3430,12 @@ function addModal(){
       '<label><input type="radio" name="stage" value="won"> Already booked</label></div>' +
     '<div data-show="new"><label>Site visit (if booked)<input type="date" name="siteVisit"></label></div>' +
     '<div data-show="quoted" hidden><div class="grid2">' +
-      '<label>Quote amount ($)<input type="number" name="qAmount" min="0" step="1"></label>' +
+      '<label>Quote amount + GST ($)<input type="number" name="qAmount" min="0" step="1"></label>' +
       '<label>Date you sent it<input type="date" name="qDate" value="' + t + '"></label>' +
       '<label>Follow-ups already done<input type="number" name="qDone" min="0" value="0"></label>' +
       '<label>Last time you chased them (if you know)<input type="date" name="qLast"></label></div><p class="sub" id="qHint"></p></div>' +
     '<div data-show="won" hidden><div class="grid2">' +
-      '<label>Price ($)<input type="number" name="wAmount" min="0" step="1"></label>' +
+      '<label>Price + GST ($)<input type="number" name="wAmount" min="0" step="1"></label>' +
       '<label>Date they said yes<input type="date" name="wDate" value="' + t + '"></label>' +
       '<label>Start date (if set)<input type="date" name="wStart"></label></div>' +
       '<div class="checks"><label><input type="checkbox" name="wDeposit"> Deposit paid</label><label><input type="checkbox" name="wDrawings"> Drawings done</label><label><input type="checkbox" name="wMaterials"> Materials ordered</label></div></div>' +
@@ -3486,7 +3486,7 @@ function quoteModal(l){
   const t = today();
   openModal(head('Quote sent: ' + esc(l.name)) +
   '<form id="qf"><div class="grid2">' +
-    '<label>Quote amount ($)<input name="amount" type="number" min="0" step="1" value="' + (l.quoteAmount || '') + '" placeholder="e.g. 18400"></label>' +
+    '<label>Quote amount + GST ($)<input name="amount" type="number" min="0" step="1" value="' + (l.quoteAmount || '') + '" placeholder="e.g. 18400"></label>' +
     '<label>Date sent<input type="date" name="date" value="' + (l.stage !== 'new' && l.quoteDate ? l.quoteDate : t) + '" required></label></div>' +
     '<label>Note (optional)<input name="note" placeholder="e.g. priced Merbau and composite"></label>' +
     '<p class="sub" id="qnext"></p>' + foot('Save') + '</form>', root => {
@@ -3654,7 +3654,7 @@ function calModal(o){
 function detailModal(l){
   const quoteBits = l.stage === 'new' ? '' :
     '<h3>Quote</h3><div class="grid2">' +
-      '<label>Quote amount ($)<input name="quoteAmount" type="number" min="0" step="1" value="' + (l.quoteAmount || '') + '"></label>' +
+      '<label>Quote amount + GST ($)<input name="quoteAmount" type="number" min="0" step="1" value="' + (l.quoteAmount || '') + '"></label>' +
       '<label>Quote sent<input type="date" name="quoteDate" value="' + esc(l.quoteDate) + '"></label>' +
       (l.stage === 'quoted' ?
         '<label>Next follow-up<input type="date" name="nextFollowUp" value="' + esc(l.nextFollowUp) + '"></label>' +
@@ -3802,7 +3802,7 @@ function exportCSV(){
   const cols = [
     ['Name', l => l.name], ['Phone', l => l.phone], ['Email', l => l.email], ['Suburb', l => l.suburb], ['Source', l => l.source],
     ['Stage', l => STAGE_NAME[l.stage]], ['Enquired', l => l.enquiryDate], ['Site visit', l => l.siteVisit],
-    ['Quote $', l => l.quoteAmount || ''], ['Quote sent', l => l.quoteDate], ['Follow-ups done', l => l.followUps], ['Next follow-up', l => l.stage === 'quoted' ? l.nextFollowUp : ''],
+    ['Quote $ + GST', l => l.quoteAmount || ''], ['Quote sent', l => l.quoteDate], ['Follow-ups done', l => l.followUps], ['Next follow-up', l => l.stage === 'quoted' ? l.nextFollowUp : ''],
     ['Invoice', l => l.invoiceNo], ['Invoiced $', l => l.invoiced || ''], ['Paid $', l => l.invoiced ? l.paid : ''], ['Owing $', l => l.invoiced ? owing(l) : ''], ['Invoice due', l => l.invoiceDue],
     ['Won', l => l.wonDate], ['Lost', l => l.lostDate], ['Lost reason', l => l.lostReason],
     ['Deposit paid', l => l.job.deposit ? 'Yes' : ''], ['Drawings done', l => l.job.drawings ? 'Yes' : ''], ['Materials ordered', l => l.job.materials ? 'Yes' : ''],
@@ -4358,7 +4358,7 @@ document.addEventListener('click', e => {
       if (a === 'dzUse' && d.drawing) { toast('Finish drawing the deck shape first.'); break; }
       if (a === 'dzUse') {
         const l = find(d.leadId); if (!l) break;
-        const g = dzCalcAll(d); snap(); l.quoteAmount = g.total; logIt(l, 'Priced from deck design "' + d.name + '": ' + money(g.total), false);
+        const g = dzCalcAll(d); snap(); l.quoteAmount = Math.round(g.subEx); logIt(l, 'Priced from deck design "' + d.name + '": ' + money(Math.round(g.subEx)) + ' + GST', false);
         save();
         if (l.stage === 'new') { quoteModal(l); toast(cash(g.total) + ' is ready on ' + first(l) + '\'s quote. Save to mark it sent.'); }
         else { render(); toast(first(l) + '\'s quote is now ' + cash(g.total) + '.', true); }
