@@ -570,7 +570,8 @@ function newRow(l, u){
       '<div class="meta">Enquired ' + ago(l.enquiryDate) + (l.source ? ' · ' + esc(l.source) : '') + (l.phone ? ' · ' + tel(l.phone) : '') + '</div>' +
       (l.details ? '<div class="details">' + esc(l.details) + '</div>' : '') +
       '<div class="actions">' +
-        '<button type="button" class="btn small primary" data-act="quote" data-id="' + l.id + '">Quote sent</button>' +
+        '<button type="button" class="btn small primary" data-act="pricelink" data-id="' + l.id + '">Text price link</button>' +
+        '<button type="button" class="btn small" data-act="quote" data-id="' + l.id + '">Quote sent</button>' +
         '<button type="button" class="btn small" data-act="visit" data-id="' + l.id + '">' + (l.siteVisit ? 'Move site visit' : 'Book site visit') + '</button>' +
         '<button type="button" class="btn small" data-act="lost" data-id="' + l.id + '">Not going ahead</button>' +
       '</div>' +
@@ -4252,6 +4253,7 @@ document.addEventListener('click', e => {
     case 'followed': followed(l); break;
     case 'copy': copy(fill(templateFor(l), l)); break;
     case 'quote': quoteModal(l); break;
+    case 'pricelink': priceLinkModal(l); break;
     case 'visit': visitModal(l); break;
     case 'won': wonModal(l); break;
     case 'lost': lostModal(l); break;
