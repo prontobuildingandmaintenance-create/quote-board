@@ -3674,7 +3674,7 @@ function detailModal(l){
       '<label>Lost on<input type="date" name="lostDate" value="' + esc(l.lostDate) + '"></label>' +
       '<label>Why<input name="lostReason" value="' + esc(l.lostReason) + '"></label></div>';
   const b = [];
-  if (l.stage === 'new') { b.push(['quote','Quote sent']); b.push(['visit', l.siteVisit ? 'Move site visit' : 'Book site visit']); b.push(['lost','Not going ahead']); }
+  if (l.stage === 'new') { b.push(['pricelink','Text price link']); b.push(['quote','Quote sent']); b.push(['visit', l.siteVisit ? 'Move site visit' : 'Book site visit']); b.push(['lost','Not going ahead']); }
   if (l.stage === 'quoted') { b.push(['followed','Followed up today']); b.push(['snooze','Push back']); b.push(['won','Won']); b.push(['lost','Lost']); }
   if (l.stage !== 'lost') b.push(['design','Design a deck'], ['redeck','Re-deck'], ['resto','Deck restoration']);
   if (l.stage === 'won' && !l.job.done) b.push(['cal','Put on the calendar']);
@@ -3732,6 +3732,7 @@ function detailAction(a, l){
   closeModal();
   if (a === 'quote' || a === 'reopen') return quoteModal(l);
   if (a === 'visit') return visitModal(l);
+  if (a === 'pricelink') return priceLinkModal(l);
   if (a === 'lost') return lostModal(l);
   if (a === 'won') return wonModal(l);
   if (a === 'snooze') return snoozeModal(l);
@@ -4118,16 +4119,55 @@ async function pullWebLeads(token){
   if (editing()) return;
   const rows = await sbFetch('/rest/v1/web_leads?select=id,created_at,payload,photos&imported_at=is.null&order=created_at', null, token);
   if (!rows || !rows.length) return;
-  let added = 0;
+  let added = 0, joined = [];
   rows.forEach(r => {
     if (webPending.indexOf(r.id) < 0) webPending.push(r.id);
     if (find('web-' + r.id)) return;
+    // booked from a price link sent from this board: add it to that lead instead of making a second card
+    const into = r.payload && r.payload.ref ? find(String(r.payload.ref)) : null;
+    if (into) { if ((into.webIds || []).indexOf(r.id) < 0) { joinWebLead(into, r); joined.push(first(into)); } return; }
     state.leads.push(webLead(r)); added++;
   });
-  if (added) {
+  if (added || joined.length) {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
-    render(); toast(added + ' new enquir' + (added === 1 ? 'y' : 'ies') + ' from the website.');
+    render();
+    toast([added ? added + ' new enquir' + (added === 1 ? 'y' : 'ies') + ' from the website.' : '', joined.length ? joined.join(', ') + ' booked a consultation from your price link.' : ''].filter(Boolean).join(' '));
   }
+}
+function joinWebLead(l, r){
+  const w = webLead(r);
+  l.webIds = (l.webIds || []).concat(r.id);
+  ['phone', 'email', 'suburb'].forEach(k => { if (!String(l[k] || '').trim() && w[k]) l[k] = w[k]; });
+  l.details = (l.details ? l.details + '\n\n' : '') + 'Booked a consultation on the website, ' + nice(w.enquiryDate) + ':\n' + w.details;
+  if (w.notes) l.notes = (l.notes ? l.notes + '\n\n' : '') + 'From the website: ' + w.notes;
+  if (w.photos.length) l.photos = (Array.isArray(l.photos) ? l.photos : []).concat(w.photos);
+  logIt(l, 'Booked a free consultation from the price link', false, w.enquiryDate);
+}
+/* the website's price calculator, for a new enquiry: every board priced side by side, and a booking from it joins this lead */
+const PRICE_PAGE = QUOTE_PAGE.replace(/quote\.html$/, '');
+function priceLink(l){ return PRICE_PAGE + '?r=' + encodeURIComponent(l.id); }
+function priceLinkModal(l){
+  const B = state.settings.biz || {}, biz = B.legal || state.settings.business || 'Pronto Building', link = priceLink(l);
+  const msg = 'Hi ' + first(l) + ', thanks for getting in touch with ' + biz + '. Here\'s our deck price calculator. Pop in your rough size and it shows a price for every decking board side by side: ' + link +
+    '\n\nWhen you\'ve had a look, you can book a free onsite consultation on the same page. We\'ll come out, measure up and bring board samples.';
+  openModal(head('Text a price link') +
+    '<p class="sub">' + esc(first(l)) + ' gets a link to the price calculator on your website. If they book from it, the booking is added to this card instead of making a new one.</p>' +
+    (l.phone ? '' : '<p class="warnline">No phone number on this lead, so use Email it or Copy link.</p>') +
+    '<label>Message<textarea id="plMsg" rows="7">' + esc(msg) + '</textarea></label>' +
+    '<div class="actions" style="flex-wrap:wrap">' + (l.phone ? '<a class="btn primary" id="plSms" href="#">Text it</a>' : '') +
+      (l.email ? '<a class="btn" id="plMail" href="#">Email it</a>' : '') + '<button type="button" class="btn" id="plCopy">Copy link</button>' +
+      '<a class="btn" href="' + esc(link) + '" target="_blank" rel="noopener">See what they see</a></div>' +
+    '<div class="foot"><span class="spacer"></span><button type="button" class="btn" data-act="close">Close</button></div>', root => {
+    const text = () => root.querySelector('#plMsg').value;
+    const sent = how => { snap(); logIt(l, 'Price calculator link sent (' + how + ')', true); save(); };
+    const sms = root.querySelector('#plSms'), mail = root.querySelector('#plMail');
+    if (sms) sms.addEventListener('click', () => { sms.href = smsHref(l, text()); sent('text'); });
+    if (mail) mail.addEventListener('click', () => { mail.href = 'mailto:' + String(l.email).replace(/[^\w.@+-]/g, '') + '?subject=' + encodeURIComponent('Your deck price options') + '&body=' + encodeURIComponent(text()); sent('email'); });
+    root.querySelector('#plCopy').addEventListener('click', e => {
+      const b = e.currentTarget, ok = () => { b.textContent = 'Copied'; sent('copied'); setTimeout(() => { b.textContent = 'Copy link'; }, 1500); };
+      if (navigator.clipboard) navigator.clipboard.writeText(link).then(ok, () => prompt('Copy this link:', link)); else prompt('Copy this link:', link);
+    });
+  });
 }
 async function markWebImported(token){
   const ids = webPending.slice();
