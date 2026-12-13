@@ -1148,6 +1148,35 @@ function autoBreaks(w, every, cover, fw){
   if (last < 1000) { const piece = (field - n * cover) / (n + 1); out.length = 0; for (let k = 1; k <= n; k++) out.push(Math.round((fw + k * piece + (k - 1) * cover) / 50) * 50); }
   return out;
 }
+// a repeatable random number list, so a design always draws the same board lengths
+function seeded(seed){
+  let h = 2166136261; String(seed).split('').forEach(ch => { h = Math.imul(h ^ ch.charCodeAt(0), 16777619); });
+  return () => { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+}
+/* butt joins in the field boards. Every join lands on a joist; the next row never joins on the same or the next joist,
+   two rows over never on the same one. Random length boards get a mix of lengths, set length boards only join when a run is longer than a board. */
+function boardJoins(rows, jcs, jGap, randomLen, boardLen, seed){
+  const rnd = seeded(seed), inner = jcs.slice(1, -1), minL = randomLen ? 1800 : 1200, maxL = randomLen ? 4800 : boardLen;
+  const prev = [[], []], clash = (j, k) => prev[k].some(q => Math.abs(q - j) < (k ? 0.5 : 1.5) * jGap);
+  return rows.map(r => {
+    const js = [];
+    r.segs.forEach(s => {
+      let pos = s[0], guard = 0;
+      while (guard++ < 50) {
+        const want = randomLen ? minL + rnd() * (maxL - minL) : maxL;
+        if (s[1] - pos <= (randomLen ? want : maxL) + 1) break;
+        const c = inner.filter(j => j >= pos + minL && j <= pos + Math.max(want, minL + jGap) && j <= pos + maxL && s[1] - j >= Math.min(minL, 900));
+        const ok = c.filter(j => !clash(j, 0) && !clash(j, 1)), ok1 = c.filter(j => !clash(j, 0));
+        const pool = ok.length ? ok : ok1.length ? ok1 : c;
+        let pick = pool.length ? pool[Math.min(pool.length - 1, Math.floor(pool.length * (0.4 + 0.6 * rnd())))] : inner.filter(j => j > pos + 300 && j <= pos + maxL).pop();
+        if (pick == null) break;
+        js.push(pick); pos = pick;
+      }
+    });
+    prev[1] = prev[0]; prev[0] = js;
+    return js;
+  });
+}
 /* the whole take-off: geometry, quantities and prices for one design */
 function dzCalc(d){
   const R = rules(), RT = rates(), swap = d.dir === 'v';
@@ -1394,7 +1423,9 @@ function dzCalc(d){
     bLines: bearers.map((b, i, all) => ({p: b.c - bb.y0, wall: !!b.wall, n: all.slice(0, i + 1).filter(x => !x.wall).length})), deckDepth: bb.h, span: span[1], maxOver: maxOver, bAuto: !Array.isArray(d.bearerPos), spanIssues: spanIssues, joistCount: joists.filter(j => !j.brk).length,
     balM: balM, bal: BR,     cuts: cuts, bLabel: bLabel, ply: ply, fRows: fRows, runLen: bb.w, longest: longest, brkAuto: brkAuto, breaks: breakers.map(b => b.p), boardW: bw, every: every,
     draw: {
-      rows: rows.map(r => ({c: r.c, segs: r.segs})), swap: swap, back: back, x0: bb.x0, y0: bb.y0,
+      rows: (jcsAll => { const J = boardJoins(rows, jcsAll, jGap, byLm, (bp.len || 5.4) * 1000, (d.id || 'deck') + d.dir);
+        return rows.map((r, i) => ({c: r.c, segs: r.segs, joins: J[i]})); })([...new Set([bb.x0, bb.x1].concat(joists.filter(j => !j.brk).map(j => j.c)).map(c => Math.round(c)))].sort((a, b) => a - b)),
+      swap: swap, back: back, x0: bb.x0, y0: bb.y0, randomLen: byLm, timber: !!bp.timber,
       breakers: breakers.map(b => ({x: b.x, p: b.p, segs: b.segs})),
       joists: joists.map(j => j.segs.map(s => seg(false, j.c, s))).flat(), brkJoists: joists.filter(j => j.brk).map(j => j.segs.map(s => seg(false, j.c, s))).flat(),
       bearers: bearers.map((b, i, all) => ({n: all.slice(0, i + 1).filter(x => !x.wall).length, c: b.c, wall: b.wall, fix: b.fix, posts: b.posts.length, px: b.posts.slice(), each: b.each, lines: b.segs.map(s => seg(true, b.c, s))})),
@@ -1410,7 +1441,12 @@ function holesSvg(d, g, o, fs, sw, t){
   let s = ''; const ok = g.holes || [];
   (d.holes || []).forEach((h, i) => {
     const good = ok.indexOf(h) >= 0, cx = h.x + h.w / 2, cy = h.y + h.h / 2;
-    if (good && o.boards && d.frame) s += '<rect x="' + (h.x - g.cover / 2) + '" y="' + (h.y - g.cover / 2) + '" width="' + (h.w + g.cover) + '" height="' + (h.h + g.cover) + '" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="' + g.cover + '"/>';
+    if (good && o.boards && d.frame) { // frame boards round the cut-out, in the board colour, mitred at the corners
+      const c = g.cover, gp = g.gap, col = g.bp.col;
+      s += '<rect x="' + (h.x - c + gp / 2) + '" y="' + (h.y - c + gp / 2) + '" width="' + (h.w + 2 * c - gp) + '" height="' + (h.h + 2 * c - gp) + '" fill="none" stroke="' + shadeHex(col, 0.42) + '" stroke-width="' + gp + '"/>' +
+        '<rect x="' + (h.x - c / 2) + '" y="' + (h.y - c / 2) + '" width="' + (h.w + c) + '" height="' + (h.h + c) + '" fill="none" stroke="' + shadeHex(col, 0.93) + '" stroke-width="' + (c - gp) + '"/>' +
+        '<g stroke="rgba(0,0,0,.45)" stroke-width="' + sw * 0.8 + '">' + [[h.x, h.y, -1, -1], [h.x + h.w, h.y, 1, -1], [h.x + h.w, h.y + h.h, 1, 1], [h.x, h.y + h.h, -1, 1]].map(k => '<line x1="' + k[0] + '" y1="' + k[1] + '" x2="' + (k[0] + k[2] * c) + '" y2="' + (k[1] + k[3] * c) + '"/>').join('') + '</g>';
+    }
     s += '<rect x="' + h.x + '" y="' + h.y + '" width="' + h.w + '" height="' + h.h + '" fill="' + (good ? '#bfe1f3' : '#f6d5cf') + '" stroke="' + (good ? '#2a7fb0' : '#b4442c') + '" stroke-width="' + sw * 2.5 + '"' + (good ? '' : ' stroke-dasharray="' + sw * 10 + ' ' + sw * 6 + '"') +
       (o.handles ? ' class="holegrab" data-hm="' + i + '" style="cursor:move"' : '') + '/>';
     const small = Math.min(h.w, h.h) < fs * 3;
@@ -1453,15 +1489,44 @@ function planSvg(d, g, o){
     s += '<polygon points="' + gh.pts.map(p => p.join(',')).join(' ') + '" fill="#f3f1ec" stroke="#9aa39d" stroke-width="' + sw * 2 + '" stroke-dasharray="' + sw * 10 + ' ' + sw * 6 + '"/>' +
       t(gb.x0 + gb.w / 2, gb.y0 + gb.h / 2, gh.label, ' fill="#8a958f" font-size="' + fs * 0.7 + '"'); });
   const col = o.boards ? g.bp.col : '#eef2ec';
-  s += '<polygon points="' + pts + '" fill="' + col + '" fill-opacity="' + (o.boards ? 0.9 : 1) + '"/>';
+  s += '<polygon points="' + pts + '" fill="' + (o.boards ? shadeHex(col, 0.42) : col) + '"/>'; // with boards on top, this shows as the dark gaps between them
   if (o.boards) {
-    const dr = g.draw, half = g.cover / 2;
-    s += '<g fill="' + col + '" stroke="rgba(0,0,0,.35)" stroke-width="' + sw * 0.6 + '">';
+    const dr = g.draw, half = g.cover / 2, rnd = seeded((d.id || 'deck') + 'shade'), vary = dr.timber ? 0.24 : 0.07;
+    const gid = 'grain' + (dr.swap ? 'v' : 'h') + (dr.timber ? 't' : 'c'), rr = seeded(gid);
+    const box = (x0, x1, c0, c1) => { const a = dr.back(x0, c0), b = dr.back(x1, c1); return 'x="' + Math.min(a[0], b[0]) + '" y="' + Math.min(a[1], b[1]) + '" width="' + Math.abs(b[0] - a[0]) + '" height="' + Math.abs(b[1] - a[1]) + '"'; };
+    // wood grain: wavy lines along the boards, darker and stronger on timber than on composite
+    let gr = ''; const GW = 1700, GH = g.cover * 3;
+    for (let k = 0; k < 14; k++) { const y = (k + 0.5) * GH / 14 + (rr() - 0.5) * 8, a = (rr() - 0.5) * 14;
+      gr += '<path d="M0 ' + y + ' C' + GW * 0.33 + ' ' + (y + a) + ' ' + GW * 0.66 + ' ' + (y - a) + ' ' + GW + ' ' + y + '" fill="none" stroke="' + (rr() < 0.7 ? '#000' : '#fff') + '" stroke-opacity="' + (0.05 + rr() * (dr.timber ? 0.16 : 0.06)).toFixed(3) + '" stroke-width="' + (1 + rr() * 2.5).toFixed(1) + '"/>'; }
+    s += '<defs><pattern id="' + gid + '" patternUnits="userSpaceOnUse" width="' + GW + '" height="' + GH + '"' + (dr.swap ? ' patternTransform="rotate(90)"' : '') + '>' + gr + '</pattern></defs>';
+    // each board, split at its butt joins (on a joist), each a slightly different shade
+    // picture frame: the frame boards in the board colour, with the dark gap where the field boards stop
+    let frameIn = null;
+    if (d.frame) {
+      const P = d.pts, n = P.length, nrm = i => { const p = P[i], q = P[(i + 1) % n], L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, v = [-(q[1] - p[1]) / L, (q[0] - p[0]) / L];
+        return inside(P, (p[0] + q[0]) / 2 + v[0] * 10, (p[1] + q[1]) / 2 + v[1] * 10) ? v : [-v[0], -v[1]]; };
+      frameIn = P.map((p, i) => { const a = nrm((i - 1 + n) % n), b = nrm(i); return [p[0] + g.cover * (a[0] + b[0]), p[1] + g.cover * (a[1] + b[1])]; });
+      const gi = frameIn.map((p, i) => { const c = P[i]; return [p[0] + (c[0] - p[0]) * g.gap / g.cover, p[1] + (c[1] - p[1]) * g.gap / g.cover]; }).map(p => p.join(',')).join(' ');
+      s += '<polygon points="' + pts + '" fill="' + shadeHex(col, 0.93) + '"/><polygon points="' + gi + '" fill="' + shadeHex(col, 0.42) + '"/>';
+    }
+    const pieces = [];
     dr.rows.forEach(r => r.segs.forEach(q => {
-      const a = dr.back(q[0], r.c - half), b = dr.back(q[1], r.c + half - g.gap);
-      s += '<rect x="' + Math.min(a[0], b[0]) + '" y="' + Math.min(a[1], b[1]) + '" width="' + Math.abs(b[0] - a[0]) + '" height="' + Math.abs(b[1] - a[1]) + '" fill-opacity="0.95"/>';
+      const cuts = [q[0]].concat((r.joins || []).filter(j => j > q[0] + 1 && j < q[1] - 1), [q[1]]);
+      for (let i = 0; i < cuts.length - 1; i++) pieces.push({x0: cuts[i] + (i ? g.gap / 2 : 0), x1: cuts[i + 1] - (i < cuts.length - 2 ? g.gap / 2 : 0), c0: r.c - half, c1: r.c + half - g.gap, j0: i > 0, j1: i < cuts.length - 2});
     }));
-    s += '</g>';
+    s += '<g stroke="rgba(0,0,0,.3)" stroke-width="' + sw * 0.5 + '">' + pieces.map(p => '<rect ' + box(p.x0, p.x1, p.c0, p.c1) + ' fill="' + shadeHex(col, 1 + (rnd() - 0.5) * vary) + '"/>').join('') + '</g>';
+    s += '<polygon points="' + pts + '" fill="url(#' + gid + ')" pointer-events="none"/>';
+    // face screwed timber: two screws where each board crosses a joist, and at each end of a join
+    if (dr.timber && dr.jcs) {
+      const rad = Math.max(5, sw * 1.1), m = 24; let dots = '';
+      const dot = (x, c) => { const p = dr.back(x, c); dots += '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="' + rad + '"/>'; };
+      pieces.forEach(p => {
+        const xs = dr.jcs.filter(j => j > p.x0 + 15 && j < p.x1 - 15);
+        if (p.j0) xs.push(p.x0 + m); if (p.j1) xs.push(p.x1 - m);
+        xs.forEach(x => { dot(x, p.c0 + m); dot(x, p.c1 - m); });
+      });
+      s += '<g fill="rgba(30,20,10,.5)">' + dots + '</g>';
+    }
     // breaker boards, a shade darker, with how far each one sits from the start edge
     dr.breakers.forEach((bk, i) => {
       bk.segs.forEach(q => {
@@ -1473,8 +1538,8 @@ function planSvg(d, g, o){
         s += t(p[0], p[1], 'Breaker ' + (i + 1) + ': ' + mm(bk.p) + ' from ' + (d.dir === 'v' ? 'top' : 'left'), ' fill="#fff" stroke="#b4442c" stroke-width="' + fs * 0.35 + '" paint-order="stroke" font-weight="bold" font-size="' + fs * 0.75 + '"' + (dr.swap ? '' : ' transform="rotate(-90 ' + p[0] + ' ' + p[1] + ')"'));
       }
     });
-    if (d.frame) s += '<polygon points="' + pts + '" fill="none" stroke="rgba(0,0,0,.25)" stroke-width="' + g.cover * 2 + '" stroke-linejoin="miter" clip-path="url(#dzClip)"/>' +
-      '<clipPath id="dzClip"><polygon points="' + pts + '"/></clipPath>';
+    if (frameIn) // a mitre at every corner of the frame
+      s += '<g stroke="rgba(0,0,0,.45)" stroke-width="' + sw * 0.8 + '">' + d.pts.map((p, i) => '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + frameIn[i][0] + '" y2="' + frameIn[i][1] + '"/>').join('') + '</g>';
   }
   s += holesSvg(d, g, o, fs, sw, t);
   if (o.frame) {
@@ -2743,9 +2808,11 @@ function dzPrint(kind, dIn, sink){
       '<tr><th>Bearers</th><td>' + g.bearerCount + ' bearers, each ' + g.bLabel + ' H3 MGP10, joists overhang the end bearers ' + R.bearerInset + 'mm. Spacing shown on the left of the plan.</td></tr>' +
       '<tr><th>Footings</th><td>' + g.footCount + ' footings, ' + g.stirrup + ', ' + R.concreteBags + ' bags of concrete each, at ' + mm(R.postSpacing) + 'mm max along each bearer</td></tr>' +
       '<tr><th>Fixings</th><td>Triple grip every joist to bearer, joist tape on all joists</td></tr></tbody></table>';
+    const nJoins = g.draw.rows.reduce((s, r) => s + (r.joins || []).length, 0);
     const boardsInfo = '<table><tbody><tr><th>Boards</th><td>' + esc(g.bp.name) + ', ' + g.gap + 'mm gaps, running ' + (d.dir === 'v' ? 'up and down the page' : 'across the page') + '</td></tr>' +
       '<tr><th>Rows</th><td>' + g.rows.length + ' rows in the field' + (d.frame ? ', inside a one-board picture frame (mitred corners)' : '') + '</td></tr>' +
       '<tr><th>Longest run</th><td>' + mm(Math.max.apply(null, g.runs.concat([0]))) + 'mm' + (g.bp.len && Math.max.apply(null, g.runs.concat([0])) > g.bp.len * 1000 ? ', longer than a ' + g.bp.len + 'm board, so join on a doubled joist' : '') + '</td></tr>' +
+      (nJoins ? '<tr><th>Joins</th><td>' + nJoins + ' butt joins, shown on the plan. Each lands on a joist, and the next row never joins on the same or the next joist.' + (g.draw.randomLen ? ' Random lengths: lay them as they come and keep to the stagger, the plan is a guide.' : '') + '</td></tr>' : '') +
       '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + ' on the sides not against the house</td></tr>' +
       (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
     if (d.kind === 'redeck') {
