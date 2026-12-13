@@ -2041,7 +2041,7 @@ window.addEventListener('resize', () => { if (view === 'design' && dzLayer === '
 /* multi-level decks. Level 1 is the design itself; every other level is a design of its own with parentId pointing at
    level 1 and ox/oy (mm) placing it on level 1's plan. Each level has its own shape, height, frame, steps and balustrade.
    Name, client, job type, boards and oil are shared. Prices and materials add the levels together. */
-const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts', 'optOil', 'optBal', 'optSteps'];
+const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts', 'optOil', 'optBal', 'optSteps', 'north'];
 function levelRoot(d){ return d && d.parentId ? (state.designs.find(x => x.id === d.parentId) || d) : d; }
 function levelsOf(d){ const r = levelRoot(d); return r ? [r].concat(state.designs.filter(x => x.parentId === r.id)) : []; }
 function levelLabel(x, i){ return x.levelName || 'Level ' + (i + 1); }
@@ -2412,7 +2412,8 @@ function renderDesign(){
       '<table class="drawsides"><tbody>' + d.pts.map((p, i) => { const q = d.pts[(i + 1) % d.pts.length]; return '<tr><td>Side ' + (i + 1) + '</td><td><input type="number" data-dzside="' + i + '" value="' + Math.round(Math.hypot(q[0] - p[0], q[1] - p[1])) + '" step="10" min="50"> mm</td>' +
         '<td><label class="chip' + (d.house.indexOf(i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzhouse="' + i + '"' + (d.house.indexOf(i) >= 0 ? ' checked' : '') + '> House</label></td></tr>'; }).join('') + '</tbody></table>' +
       '<div class="actions" style="margin:8px 0 0">' + (dzSel >= 0 && d.pts.length > 3 ? '<button type="button" class="btn small" data-act="dzDelCorner">Remove selected corner</button>' : '') +
-        '<button type="button" class="btn small" data-act="dzRedraw">Start again on a blank page</button></div>') + '</section>' +
+        '<button type="button" class="btn small" data-act="dzRedraw">Start again on a blank page</button></div>') +
+      '<div class="grid2" style="margin-top:10px">' + f('North arrow on the drawings', '<select data-dz="north">' + opt(d.north == null ? '' : String(d.north), [['','No north arrow'],['0','North is up the page'],['45','North is up and right'],['90','North is to the right'],['135','North is down and right'],['180','North is down the page'],['225','North is down and left'],['270','North is to the left'],['315','North is up and left']]) + '</select>') + '</div></section>' +
     (d.drawing ? '' : holePanel(d)) +
     (resto ?
     '<section class="panel"><h2>Existing deck</h2>' + f('Boards (used for any replacement boards and the 3D colour)', '<select data-dz="board">' + opt(d.board, boards) + '</select>') +
@@ -2631,7 +2632,56 @@ function renderPrices(){
 }
 
 /* printable sheets */
+/* ---------- drawing sheets: A4 landscape frame, title block, plans at a true scale ---------- */
+const SHEET_W = 273, SHEET_H = 184; // printable A4 landscape inside 12mm margins, in mm
+const SCALES = [10, 20, 25, 50, 75, 100, 150, 200, 250, 500, 1000];
+// fit a plan (viewBox in mm) at the largest standard scale, add a scale bar and north arrow under it
+function scaleSvg(svg, wMax, hMax, d){
+  const m = /viewBox="([-\d.e]+) ([-\d.e]+) ([-\d.e]+) ([-\d.e]+)"/.exec(svg); if (!m) return {svg: svg, scale: 0};
+  const x0 = +m[1], y0 = +m[2], w = +m[3], h = +m[4], strip = 15; // strip: mm of paper under the drawing for the bar and arrow
+  const S = SCALES.find(s => w / s <= wMax && h / s + strip <= hMax) || SCALES[SCALES.length - 1];
+  const H = h + strip * S, k = S, yb = y0 + h + 4 * k; // k: world mm per paper mm
+  const L = [500, 1000, 2000, 5000, 10000, 20000].filter(x => x / k <= Math.min(60, wMax * 0.35)).pop() || 500;
+  const bx = x0 + 2 * k, bh = 1.6 * k, fsz = 2.6 * k, segs = 4;
+  let bar = '<g font-family="Arial, sans-serif" font-size="' + fsz + '" fill="#1c2420">';
+  for (let i = 0; i < segs; i++) bar += '<rect x="' + (bx + L / segs * i) + '" y="' + yb + '" width="' + L / segs + '" height="' + bh + '" fill="' + (i % 2 ? '#fff' : '#1c2420') + '" stroke="#1c2420" stroke-width="' + 0.25 * k + '"/>';
+  const lab = v => (v / 1000 % 1 ? (v / 1000).toFixed(1) : v / 1000) + '';
+  [0, L / 2, L].forEach(v => { bar += '<text x="' + (bx + v) + '" y="' + (yb + bh + 3.4 * k) + '" text-anchor="middle">' + lab(v) + '</text>'; });
+  bar += '<text x="' + (bx + L + 3 * k) + '" y="' + (yb + bh * 0.9) + '">m</text><text x="' + (bx + L + 8 * k) + '" y="' + (yb + bh * 0.9) + '" font-weight="bold">Scale 1:' + S + ' at A4</text></g>';
+  const nd = d && d.north !== '' && d.north != null && !isNaN(+d.north) ? +d.north : null;
+  if (nd != null) {
+    const cx = x0 + w - 7 * k, cy = y0 + h + 7.5 * k, r = 5 * k;
+    bar += '<g transform="rotate(' + nd + ' ' + cx + ' ' + cy + ')"><circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="#fff" stroke="#1c2420" stroke-width="' + 0.3 * k + '"/>' +
+      '<path d="M' + cx + ' ' + (cy - r * 0.85) + ' L' + (cx + r * 0.38) + ' ' + (cy + r * 0.55) + ' L' + cx + ' ' + (cy + r * 0.25) + ' Z" fill="#1c2420"/>' +
+      '<path d="M' + cx + ' ' + (cy - r * 0.85) + ' L' + (cx - r * 0.38) + ' ' + (cy + r * 0.55) + ' L' + cx + ' ' + (cy + r * 0.25) + ' Z" fill="#fff" stroke="#1c2420" stroke-width="' + 0.25 * k + '"/>' +
+      '<text x="' + cx + '" y="' + (cy - r - 1.2 * k) + '" font-family="Arial, sans-serif" font-size="' + 3 * k + '" font-weight="bold" text-anchor="middle" fill="#1c2420">N</text></g>';
+  }
+  const out = svg.replace(m[0], 'viewBox="' + [x0, y0, w, H].join(' ') + '" width="' + (w / S).toFixed(1) + 'mm" height="' + (H / S).toFixed(1) + 'mm" style="width:' + (w / S).toFixed(1) + 'mm;height:' + (H / S).toFixed(1) + 'mm;max-height:none"')
+    .replace(/<\/svg>\s*$/, bar + '</svg>');
+  return {svg: out, scale: S};
+}
+function logoSrc(B){ return B && typeof B.logo === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(B.logo) ? B.logo : ''; }
+function titleBlock(title, d, scale){
+  const B = state.settings.biz || {}, l = d.leadId ? find(d.leadId) : null, logo = logoSrc(B);
+  const kv = (k, v) => '<div><span class="k">' + k + '</span>' + v + '</div>';
+  return '<div class="tb"><div class="tbbiz">' + (logo ? '<img src="' + logo + '" alt="">' : '') + '<div><b>' + esc(B.legal || state.settings.business || 'Quote Board') + '</b>' +
+      (B.abn ? '<div>ABN ' + esc(B.abn) + '</div>' : '') + (B.phone ? '<div>' + esc(B.phone) + '</div>' : '') + (B.email ? '<div>' + esc(B.email) + '</div>' : '') + '</div></div>' +
+    '<div>' + kv('Client', l ? esc(l.name) : '&nbsp;') + kv('Site', l && l.suburb ? esc(l.suburb) : '&nbsp;') + kv('Project', esc(d.name)) + '</div>' +
+    '<div>' + kv('Drawing', '<div class="big">' + esc(title) + '</div>') + '<div class="tbnote">All dimensions in mm. Check all sizes on site before cutting. Builder\'s layout drawing, not an engineering design.</div></div>' +
+    '<div class="tbg">' + kv('Drawing no.', 'D-' + esc(String(d.id || '').slice(0, 6).toUpperCase()) + '-%%SN2%%') + kv('Sheet', '%%SN%% of %%ST%%') +
+      kv('Scale', scale ? '1:' + scale + ' at A4' : 'Not to scale') + kv('Date', esc(longDay(today()))) + '</div></div>';
+}
+// one drawing sheet. main: the drawing (an svg is put to scale), side: schedule beside it, below: anything full width
+function sheetPage(title, d, main, side, opt){
+  opt = opt || {};
+  let scale = 0;
+  if (opt.fit && /^\s*<svg/.test(main)) { const r = scaleSvg(main, side ? SHEET_W - 96 : SHEET_W - 12, SHEET_H - 40, d); main = r.svg; scale = r.scale; }
+  return '<div class="page sheet"><div class="sframe"><div class="sbody' + (opt.flow ? ' flow' : '') + (opt.cols ? ' cols' : '') + '"><div class="smain">' + main + '</div>' + (side ? '<aside class="sside">' + side + '</aside>' : '') + '</div>' +
+    titleBlock(title, d, scale) + '</div></div>';
+}
 function openSheetWin(title, body){
+  let n = 0; const total = (body.match(/%%SN%%/g) || []).length;
+  body = body.replace(/%%SN2%%([\s\S]*?)%%SN%%/g, (m, mid) => { n++; return String(n).padStart(2, '0') + mid + n; }).replace(/%%ST%%/g, total);
   const w = window.open('', '_blank');
   if (!w) { alert('Your browser blocked the new tab. Allow pop-ups for this page and try again.'); return; }
   w.document.write('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' + esc(title) + '</title><style>' +
@@ -2642,7 +2692,13 @@ function openSheetWin(title, body){
     '.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#1e6b47;color:#fff;cursor:pointer}.pre{white-space:pre-wrap}.sign{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px}.sign div{border-top:1px solid #888;padding-top:4px}' +
     'img.r3{width:100%;max-height:560px;object-fit:contain;display:block;margin:10px 0 2px;border:1px solid #dfe3dd;border-radius:6px}.two3{display:grid;grid-template-columns:1fr 1fr;gap:14px}.two3 figure{margin:0}.two3 figcaption{font-size:13px;color:#555;text-align:center}' +
     '.qr{display:flex;gap:16px;align-items:center;margin:14px 0;padding:12px;border:1px solid #dfe3dd;border-radius:10px;page-break-inside:avoid}.qr img{width:110px;height:110px;object-fit:contain;flex:none}' +
-    '@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0;page-break-after:always}.bar{display:none}@page{size:A4 landscape;margin:12mm}}' +
+    '.page.sheet{width:283mm;max-width:none;padding:5mm;box-sizing:border-box}.sframe{border:1.6px solid #1c2420;min-height:' + SHEET_H + 'mm;box-sizing:border-box;display:flex;flex-direction:column}' +
+    '.sbody{flex:1;display:flex;gap:4mm;padding:4mm 5mm 3mm}.smain{flex:1;min-width:0;display:flex;align-items:center;justify-content:center}.sbody.flow .smain{display:block}.sbody.flow svg{max-height:85mm}.sbody.cols .smain{columns:2;column-gap:6mm;font-size:11px}.sbody.flow table{font-size:11px;break-inside:avoid}.sbody.flow td,.sbody.flow th{padding:3px 5px}.sbody.flow h2,.sbody.flow h3{margin-top:0;break-after:avoid}' +
+    '.sheet svg{border:0;margin:0}.sheet img.r3{max-height:135mm}.sside{width:84mm;flex:none;font-size:11px;border-left:1px solid #dfe3dd;padding-left:4mm}.sside table{font-size:11px}.sside td,.sside th{padding:3px 4px}.sside .meta{font-size:10.5px}' +
+    '.tb{display:grid;grid-template-columns:1.35fr 1.15fr 1.6fr 1.5fr;border-top:1.6px solid #1c2420;font-size:10px;line-height:1.35;page-break-inside:avoid}.tb>div{padding:2mm 3mm;border-left:1px solid #1c2420}.tb>div:first-child{border-left:0}' +
+    '.tb .k{display:block;color:#5f6b65;font-size:7.5px;text-transform:uppercase;letter-spacing:.06em}.tb>div>div{margin-bottom:1.2mm}.tb .big{font-size:15px;font-weight:bold;line-height:1.15}.tb .tbnote{color:#5f6b65;font-size:8.5px}' +
+    '.tbbiz{display:flex;gap:3mm;align-items:center}.tbbiz img{max-height:17mm;max-width:30mm;object-fit:contain}.tbg{display:grid;grid-template-columns:1fr 1fr;column-gap:3mm}' +
+    '@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0;page-break-after:always}.page.sheet{width:auto;padding:0}.bar{display:none}@page{size:A4 landscape;margin:12mm}}' +
     '</style></head><body><div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>' + body + '</body></html>');
   w.document.close();
 }
@@ -2655,10 +2711,10 @@ function dzPrint(kind, dIn, sink){
   const d = dIn || curDesign(); if (!d) return;
   const openSheet = sink || openSheetWin;
   if (kind === 'site' && !sink && levelsOf(d).length > 1) { // one set of drawings per level, after a plan of all the levels
-    const L = levelsOf(d), r = L[0]; let body = '<div class="page">' + sheetHead('All levels', r) + levelsSvg(d, {print: true}) + '<table><tbody>' +
+    const L = levelsOf(d), r = L[0]; let body = sheetPage('All levels', r, levelsSvg(d, {print: true}), '<table><tbody>' +
       L.map((x, i) => '<tr><th>' + esc(levelLabel(x, i)) + '</th><td>' + mm(x.height) + 'mm to top of boards, ' + m2(dzCalc(x).area) + ' m²' + (x.parentId ? ', placed ' + mm(x.ox) + ' across and ' + mm(x.oy) + ' down from ' + esc(levelLabel(r, 0)) + 's top left corner' : '') + '</td></tr>').join('') +
-      levelJoins(L).filter(j => j.diff).map(j => '<tr><th>' + esc(j.a + ' to ' + j.b) + '</th><td>' + mm(j.diff) + 'mm drop: ' + j.risers + ' risers of ' + mm(j.rise) + 'mm where they meet</td></tr>').join('') + '</tbody></table></div>';
-    L.forEach((x, i) => dzPrint('site', x, (title, html) => { body += html.replace(/<h1>/g, '<h1>' + esc(levelLabel(x, i)) + ': '); }));
+      levelJoins(L).filter(j => j.diff).map(j => '<tr><th>' + esc(j.a + ' to ' + j.b) + '</th><td>' + mm(j.diff) + 'mm drop: ' + j.risers + ' risers of ' + mm(j.rise) + 'mm where they meet</td></tr>').join('') + '</tbody></table>', {fit: true});
+    L.forEach((x, i) => dzPrint('site', x, (title, html) => { body += html.replace(/(<h1>|<div class="big">)/g, '$1' + esc(levelLabel(x, i)) + ': '); }));
     openSheet('Site drawings: ' + r.name, body); return;
   }
   const g = dzCalc(d), A = dzCalcAll(d), R = rules(), B = state.settings.biz || {}, l = d.leadId ? find(d.leadId) : null;
@@ -2675,10 +2731,9 @@ function dzPrint(kind, dIn, sink){
     if (+d.skips) steps.push(d.skips + ' skip bin' + pl(+d.skips) + ' booked.');
     d.extras.forEach(x => { if (x.desc) steps.push(x.desc + (x.qty ? ' (' + x.qty + ')' : '') + '.'); });
     openSheet('Restoration job sheet: ' + d.name,
-      '<div class="page">' + sheetHead('Restoration job sheet', d) +
-      '<table><tbody><tr><th>Deck</th><td>' + m2(g.area) + ' m², ' + esc(g.bp.name) + ', condition: ' + (rs.cond === 'heavy' ? 'heavy weathering' : 'light weathering') + '</td></tr></tbody></table>' +
-      '<h2>Work, in order</h2><ol>' + steps.map(s => '<li>' + esc(s) + '</li>').join('') + '</ol>' +
-      planSvg(d, g, {boards: true, dims: true, print: true}) + '<p class="meta">Mark any boards to replace on this plan.</p></div>');
+      sheetPage('Restoration job sheet', d, planSvg(d, g, {boards: true, dims: true, print: true}),
+        '<table><tbody><tr><th>Deck</th><td>' + m2(g.area) + ' m², ' + esc(g.bp.name) + ', condition: ' + (rs.cond === 'heavy' ? 'heavy weathering' : 'light weathering') + '</td></tr></tbody></table>' +
+        '<h2>Work, in order</h2><ol>' + steps.map(s => '<li>' + esc(s) + '</li>').join('') + '</ol><p class="meta">Mark any boards to replace on the plan.</p>', {fit: true}));
     return;
   }
   if (kind === 'site') {
@@ -2695,19 +2750,19 @@ function dzPrint(kind, dIn, sink){
       (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
     if (d.kind === 'redeck') {
       openSheet('Job sheet: ' + d.name,
-        '<div class="page">' + sheetHead('Re-deck: board layout', d) + '<p>' + esc(overviewText(d, g)) + '</p>' + planSvg(d, g, {boards: true, dims: true, print: true}) + boardsInfo +
-        '<p class="meta">Once the old boards are up, check every joist and mark any rotten or damaged framing on this plan before laying.' + (g.draw.breakers.length ? ' Breaker boards need a joist under each side: add one where the frame has none.' : '') + '</p></div>' +
-        '<div class="page">' + sheetHead('3D view', d) + '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div>');
+        sheetPage('Re-deck: board layout', d, planSvg(d, g, {boards: true, dims: true, print: true}), '<p>' + esc(overviewText(d, g)) + '</p>' + boardsInfo +
+          '<p class="meta">Once the old boards are up, check every joist and mark any rotten or damaged framing on the plan before laying.' + (g.draw.breakers.length ? ' Breaker boards need a joist under each side: add one where the frame has none.' : '') + '</p>', {fit: true}) +
+        sheetPage('3D view', d, '<figure style="margin:0;width:100%"><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure>'));
       return;
     }
     openSheet('Site drawings: ' + d.name,
-      '<div class="page">' + sheetHead('Framing plan', d) + planSvg(d, g, {frame: true, dims: true, print: true}) + sched + '<p class="meta">Builder\'s layout drawing, not an engineering design. All sizes in mm. Check on site before cutting.</p></div>' +
-      (g.footCount ? '<div class="page">' + sheetHead('Footing set-out plan', d) + setoutSvg(d, g, {print: true}) + setoutTable(d, g) + '</div>' : '') +
-      (g.cuts && g.cuts.length ? '<div class="page">' + sheetHead('Cutting list: joists and bearers', d) + cutListHtml(g, true) + '</div>' : '') +
-      (stepPlaces(d).length ? '<div class="page">' + sheetHead('Step layout', d) + stepsHtml(d, g, {print: true}) + '</div>' : '') +
-      '<div class="page">' + sheetHead('Board layout', d) + planSvg(d, g, {boards: true, dims: true, print: true}) + boardsInfo + '</div>' +
-      '<div class="page">' + sheetHead('3D views', d) + '<div class="two3"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
-      '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div></div>');
+      sheetPage('Framing plan', d, planSvg(d, g, {frame: true, dims: true, print: true}), sched, {fit: true}) +
+      (g.footCount ? sheetPage('Footing set-out plan', d, setoutSvg(d, g, {print: true}), setoutTable(d, g), {fit: true}) : '') +
+      (g.cuts && g.cuts.length ? sheetPage('Cutting list: joists and bearers', d, cutListHtml(g, true), '', {flow: true, cols: true}) : '') +
+      (stepPlaces(d).length ? sheetPage('Step layout', d, stepsHtml(d, g, {print: true}), '', {flow: true}) : '') +
+      sheetPage('Board layout', d, planSvg(d, g, {boards: true, dims: true, print: true}), boardsInfo, {fit: true}) +
+      sheetPage('3D views', d, '<div class="two3" style="width:100%"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
+      '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div>'));
   }
   if (kind === 'order') {
     const grp = {}; A.lines.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
@@ -2742,6 +2797,9 @@ function bizPanel(){
     '<div class="grid2">' + fld('insta', 'Instagram name', 'e.g. @yourbusiness') +
     '<label>QR code picture<input type="file" accept="image/*" data-bizqr></label></div>' +
     (qrSrc(B) ? '<div class="qrprev"><img src="' + esc(qrSrc(B)) + '" alt="Your Instagram QR code"><button type="button" class="btn small" data-act="bizQrDel">Remove QR code</button></div>' : '') +
+    '<h3>Logo on drawings</h3><p class="sub">Printed in the title block of every site drawing. A PNG with a clear background looks best.</p>' +
+    '<label>Logo picture<input type="file" accept="image/*" data-bizlogo></label>' +
+    (logoSrc(B) ? '<div class="qrprev"><img src="' + esc(logoSrc(B)) + '" alt="Your logo" style="object-fit:contain"><button type="button" class="btn small" data-act="bizLogoDel">Remove logo</button></div>' : '') +
     '</section>';
 }
 function qrSrc(B){ return B && typeof B.qr === 'string' && /^data:image\/(png|jpeg);base64,[A-Za-z0-9+\/=]+$/.test(B.qr) ? B.qr : ''; }
@@ -3895,6 +3953,7 @@ document.addEventListener('click', e => {
     case 'dzOpen': designId = b.dataset.dz; dzSel = -1; view = 'design'; closeModal(); render(); window.scrollTo(0, 0); break;
     case 'dzBack': view = 'designs'; render(); window.scrollTo(0, 0); break;
     case 'dzPrices': view = 'prices'; render(); window.scrollTo(0, 0); break;
+    case 'bizLogoDel': { const S = state.settings; S.biz = Object.assign({}, S.biz || {}); delete S.biz.logo; save(); renderMain(); toast('Logo removed.'); break; }
     case 'bizQrDel': { const S = state.settings; S.biz = Object.assign({}, S.biz || {}); delete S.biz.qr; save(); renderMain(); toast('QR code removed.'); break; }
     case 'dzLayer': dzLayer = b.dataset.layer; renderMain(); break;
     case 'dzShare': { const dd = curDesign(); if (!dd) break; if (dd.drawing) { toast('Finish drawing the deck shape first.'); break; } shareModal(dd); break; }
@@ -4028,6 +4087,21 @@ document.addEventListener('change', e => {
     if (el.dataset.dzstep) { const p = el.dataset.dzstep.split(':'); d.steps[+p[0]][p[1]] = p[1] === 'at' && el.value === '' ? null : +el.value || 0; }
     if (el.dataset.dzextra) { const p = el.dataset.dzextra.split(':'); d.extras[+p[0]][p[1]] = p[1] === 'desc' ? el.value : p[1] === 'opt' ? el.checked : +el.value || 0; }
     touch(d); dzRefresh(); return;
+  }
+  if (el.dataset.bizlogo !== undefined) {
+    const file = el.files && el.files[0]; if (!file) return;
+    if (!/^image\//.test(file.type)) { toast('That isn\'t a picture. Pick your logo image.'); return; }
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const sc = Math.min(1, 600 / Math.max(img.width, img.height, 1));
+      const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * sc)); c.height = Math.max(1, Math.round(img.height * sc));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const S = state.settings; S.biz = Object.assign({}, S.biz || {}, {logo: c.toDataURL('image/png')});
+      save(); renderMain(); toast('Logo saved. It will print on your site drawings.');
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); toast('Couldn\'t read that picture. Try a PNG or JPG.'); };
+    img.src = url; return;
   }
   if (el.dataset.bizqr !== undefined) {
     const file = el.files && el.files[0]; if (!file) return;
