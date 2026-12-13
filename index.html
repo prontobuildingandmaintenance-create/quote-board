@@ -1756,7 +1756,7 @@ function overviewText(d, g){
   if (d.fascia === 'edge') bits.push('Fascia in matching ' + (g.bp.timber ? 'decking boards' : 'square edge boards') + ', ' + g.fRows + ' row' + pl(g.fRows) + ' high, to the exposed edges.');
   else if (d.fascia && d.fascia !== 'none') bits.push('Fascia to the exposed edges (' + (FASCIAS.find(f => f[0] === d.fascia) || ['', ''])[1].toLowerCase() + ').');
   const st = d.steps.filter(s => +s.w); if (st.length) bits.push(st.map(s => s.n + ' step' + pl(+s.n) + ' ' + (s.w / 1000).toFixed(1) + 'm wide').join(', ') + '.');
-  if (g.balM) bits.push(g.balM + 'm of balustrade' + (g.bal && g.bal.picked ? ' along the open sides as drawn, posts no more than ' + mm(+rules().balPost || 1500) + 'mm apart' : '') + '.');
+  if (g.balM) bits.push(g.balM + 'm of balustrade (' + balStyle(d)[1].toLowerCase() + ')' + (g.bal && g.bal.picked ? ' along the open sides as drawn, posts no more than ' + mm(+rules().balPost || 1500) + 'mm apart' : '') + '.');
   if (+d.demo) bits.push('Demolition and removal of the existing deck (' + d.demo + ' m²).');
   if (+d.skips) bits.push(d.skips + ' skip bin' + pl(+d.skips) + ' for rubbish.');
   if (d.oil && g.bp.timber) bits.push('Deck oiled, ' + rules().coats + ' coats.');
@@ -1768,6 +1768,10 @@ function overviewText(d, g){
 /* ---------- 3D view: a small canvas renderer (painter's algorithm, no libraries) ---------- */
 let dz3cam = null, dz3mode = 'finished';
 const FASCIA_COL = {fasciaMerbau188: '#7d3f22', fasciaPine188: '#ece6da', fasciaEva150: '#5b4a3c'};
+// balustrade looks: the price stays the per-metre rate, the style changes the drawings, 3D and scope wording
+const BAL_STYLES = [['glass', 'Glass panels with posts and top rail'], ['frameless', 'Frameless glass on spigots'], ['wire', 'Stainless wire with posts and top rail'], ['blade', 'Aluminium blades'], ['timber', 'Timber posts, rail and balusters']];
+const balStyle = d => (BAL_STYLES.find(s => s[0] === d.balStyle) || BAL_STYLES[0]);
+const SHADOW = [-0.27, 0.33]; // ground shift (world x, y) per mm of height, away from the light used to shade the faces
 function dzEdges(d){
   const P = d.pts, n = P.length;
   return P.map((a, i) => {
@@ -1929,12 +1933,29 @@ function dzScene(d, g, mode){
     }
   };
   const B = bbox(d.pts), big = Math.max(B.w, B.h) * 1.6 + 4000, E = dzEdges(d);
-  // ground and the deck's shadow
-  face([[B.x0 - big, -(B.y0 - big), 0], [B.x1 + big, -(B.y0 - big), 0], [B.x1 + big, -(B.y1 + big), 0], [B.x0 - big, -(B.y1 + big), 0]], [0, 0, 1], '#9dbb7c', 0, {flat: 1, both: 1});
-  face(d.pts.map(p => [p[0], -p[1], 2]), [0, 0, 1], '#6f8c55', 0, {flat: 1, both: 1});
-  (g.holes || []).forEach(hl => face(holeRing(hl).map(p => [p[0], -p[1], 4]), [0, 0, 1], '#4fa3cf', 0, {flat: 1, both: 1})); // water in a pool cut-out
-  // house walls
-  E.filter(e => e.house).forEach(e => strip(e, e.out, 0, 260, 0, h + 2700, '#e9e3d6', 'wall', 900, {wall: e}));
+  // ground, the shade under the deck, then the sun's shadow of the deck and steps (drawn see-through so the grass shows)
+  face([[B.x0 - big, -(B.y0 - big), 0], [B.x1 + big, -(B.y0 - big), 0], [B.x1 + big, -(B.y1 + big), 0], [B.x0 - big, -(B.y1 + big), 0]], [0, 0, 1], '#9dbb7c', -1, {flat: 1, both: 1});
+  face(d.pts.map(p => [p[0], -p[1], 2]), [0, 0, 1], '#7c9a61', 0, {flat: 1, both: 1});
+  const shade = 'rgba(28,48,20,0.30)', sh = (p, z) => [p[0] + SHADOW[0] * z, -p[1] + SHADOW[1] * z, 3];
+  if (mode !== 'frame' && mode !== 'evening') {
+    face(d.pts.map(p => sh(p, h)), [0, 0, 1], shade, 0.1, {flat: 1, both: 1});
+    stepPlaces(d).forEach(s => { const rise = h / (s.n + 1);
+      for (let k = 1; k <= s.n; k++) { const z = h - k * rise, o0 = (k - 1) * s.going + 20, o1 = k * s.going + 20, at = (p, o) => [p[0] + s.out[0] * o, p[1] + s.out[1] * o];
+        face([at(s.a, o0), at(s.b, o0), at(s.b, o1), at(s.a, o1)].map(p => sh(p, z)), [0, 0, 1], shade, 0.1, {flat: 1, both: 1}); } });
+  }
+  (g.holes || []).forEach(hl => face(holeRing(hl).map(p => [p[0], -p[1], 4]), [0, 0, 1], '#4fa3cf', 0.05, {flat: 1, both: 1})); // water in a pool cut-out
+  // house walls, with a sliding door onto the deck on the longest wall
+  const HW = E.filter(e => e.house);
+  HW.forEach(e => strip(e, e.out, 0, 260, 0, h + 2700, '#e9e3d6', 'wall', 900, {wall: e}));
+  const dw = HW.slice().sort((x, y) => y.len - x.len)[0];
+  if (dw && dw.len >= 2200) {
+    const w = Math.min(2400, dw.len - 600), t0 = (dw.len - w) / 2, u = [(dw.b[0] - dw.a[0]) / dw.len, (dw.b[1] - dw.a[1]) / dw.len];
+    const at = (tt, z) => [dw.a[0] + u[0] * tt + dw.inn[0] * 3, -(dw.a[1] + u[1] * tt + dw.inn[1] * 3), z], n = [dw.inn[0], -dw.inn[1], 0];
+    const pane = (a, b, z0, z1, col, o) => face([at(a, z0), at(b, z0), at(b, z1), at(a, z1)], n, col, 'wall', Object.assign({wall: dw, door: 1}, o));
+    pane(t0, t0 + w, h, h + 2100, '#e6e2d8', {});                              // frame
+    pane(t0 + 40, t0 + w / 2 - 15, h + 40, h + 2060, '#5d6e78', {pane: 1});     // two glass leaves
+    pane(t0 + w / 2 + 15, t0 + w - 40, h + 40, h + 2060, '#5d6e78', {pane: 1});
+  }
   // footings, posts, bearers, joists
   g.draw.foot.forEach(f => {
     prism([[f[0] - 160, f[1] - 160], [f[0] + 160, f[1] - 160], [f[0] + 160, f[1] + 160], [f[0] - 160, f[1] + 160]], 0, 25, '#a9a9a4', 1);
@@ -2007,14 +2028,38 @@ function dzScene(d, g, mode){
   steps.forEach(s => {
     const rise = h / (s.n + 1), e = {a: s.a, b: s.b, len: s.w};
     for (let k = 1; k <= s.n; k++) strip(e, s.out, (k - 1) * s.going + 20, k * s.going + 20, 0, h - k * rise, shadeHex(bp.col || '#9a4f2c', 0.97 - k * 0.03), 2, 1200);
+    // step lights: small warm lights set into each riser, the deck edge riser included
+    if (d.stepLights) {
+      const per = Math.max(2, Math.round(s.w / 900));
+      for (let j = 0; j <= s.n; j++) {
+        const zc = h - (j + 0.5) * rise, off = j * s.going + 22;
+        for (let i = 0; i < per; i++) { const tt = s.w * (i + 0.5) / per, c = [s.a[0] + s.u[0] * tt + s.out[0] * off, s.a[1] + s.u[1] * tt + s.out[1] * off];
+          const p = q => [c[0] + s.u[0] * q, -(c[1] + s.u[1] * q)];
+          face([[...p(-45), zc - 14], [...p(45), zc - 14], [...p(45), zc + 14], [...p(-45), zc + 14]], [s.out[0], -s.out[1], 0], '#d8d3c4', 2, {lamp: 1, near: 1}); }
+      }
+    }
   });
-  // balustrade along the open sides, skipping steps, up to the metres entered
-  const BR = balRuns(d), glass = 'rgba(175,210,225,0.38)';
+  // balustrade along the open sides, skipping steps, up to the metres entered, in the style picked
+  const BR = balRuns(d), glass = 'rgba(175,210,225,0.38)', st = balStyle(d)[0], metal = st === 'timber' ? '#c9a77a' : st === 'blade' ? '#4a4f53' : '#3b3f42';
   BR.runs.forEach(r => {
-    const e = E[r.edge], s0 = r.t0 + 25, s1 = r.t1 - 25;
-    r.ts.forEach(tt => strip(e, e.inn, 30, 80, h, h + 1000, '#3b3f42', 2, 0, null, tt - 25, tt + 25));
-    strip(e, e.inn, 30, 80, h + 1000, h + 1040, '#3b3f42', 2, 1200, null, s0, s1);
-    strip(e, e.inn, 50, 60, h + 80, h + 980, glass, 2, 1200, {glass: 1}, s0 + 50, s1 - 50);
+    const e = E[r.edge], s0 = r.t0 + 25, s1 = r.t1 - 25, pw = st === 'timber' ? 45 : 25;
+    if (st === 'frameless') { // thick glass panels with a small gap between them, on short spigots
+      const k = Math.max(1, Math.round((s1 - s0) / 1200));
+      for (let i = 0; i < k; i++) { const a = s0 + (s1 - s0) * i / k + 10, b = s0 + (s1 - s0) * (i + 1) / k - 10;
+        strip(e, e.inn, 48, 62, h + 60, h + 1000, 'rgba(160,205,220,0.45)', 2, 0, {glass: 1}, a, b);
+        [a + 150, b - 150].forEach(x => strip(e, e.inn, 40, 70, h, h + 110, '#9aa1a6', 2, 0, null, x - 25, x + 25)); }
+      return;
+    }
+    r.ts.forEach(tt => strip(e, e.inn, 30, 30 + pw * 2, h, h + 1000, metal, 2, 0, null, tt - pw, tt + pw));
+    strip(e, e.inn, 30, 80, h + 1000, h + (st === 'timber' ? 1045 : 1040), st === 'timber' ? '#b98f5e' : metal, 2, 1200, null, s0, s1);
+    if (st === 'glass') strip(e, e.inn, 50, 60, h + 80, h + 980, glass, 2, 1200, {glass: 1}, s0 + 50, s1 - 50);
+    else if (st === 'wire') for (let z = h + 110; z < h + 1000; z += 100) strip(e, e.inn, 54, 56, z, z + 5, '#b9c0c4', 2, 1200, {wire: 1}, s0, s1);
+    else { // blades or timber balusters, about 100mm gaps
+      if (st === 'timber') strip(e, e.inn, 30, 80, h + 60, h + 100, '#b98f5e', 2, 1200, null, s0, s1);
+      const bw = st === 'blade' ? 50 : 42, step = bw + 100, n = Math.floor((s1 - s0 - 2 * pw) / step);
+      for (let i = 0; i < n; i++) { const x = s0 + pw + (s1 - s0 - 2 * pw - n * step) / 2 + i * step + 50;
+        strip(e, e.inn, st === 'blade' ? 40 : 45, st === 'blade' ? 70 : 64, h + (st === 'timber' ? 100 : 60), h + 1000, st === 'blade' ? '#555b60' : '#c9a77a', 2, 0, null, x, x + bw); }
+    }
   });
   return F;
 }
@@ -2024,7 +2069,7 @@ function dzCamDefault(d){
 }
 function dzRender3d(canvas, d, g, cam, mode){
   const ctx = canvas.getContext('2d'), Wd = canvas.width, Ht = canvas.height;
-  const F = sceneFor(d, g, mode);
+  const F = sceneFor(d, g, mode), eve = mode === 'evening';
   const cp = Math.cos(cam.pitch), cpos = [cam.tx + cam.dist * Math.sin(cam.yaw) * cp, cam.ty - cam.dist * Math.cos(cam.yaw) * cp, cam.tz + cam.dist * Math.sin(cam.pitch)];
   const fw = [cam.tx - cpos[0], cam.ty - cpos[1], cam.tz - cpos[2]], fl = Math.hypot(fw[0], fw[1], fw[2]); fw[0] /= fl; fw[1] /= fl; fw[2] /= fl;
   let rt = [fw[1], -fw[0], 0]; const rl = Math.hypot(rt[0], rt[1]) || 1; rt = [rt[0] / rl, rt[1] / rl, 0];
@@ -2050,24 +2095,38 @@ function dzRender3d(canvas, d, g, cam, mode){
     }
     const pts = cs.map(q => [cx + q[0] * foc / q[2], cy - q[1] * foc / q[2]]);
     let grp = f.grp;
-    if (grp === 'wall') { const e = f.wall; grp = ((cpos[0] - e.a[0]) * e.inn[0] + (-cpos[1] - e.a[1]) * e.inn[1]) > 0 ? 0.5 : 3; }
+    if (grp === 'wall') { const e = f.wall; grp = ((cpos[0] - e.a[0]) * e.inn[0] + (-cpos[1] - e.a[1]) * e.inn[1]) > 0 ? 0.5 : 3; if (f.door) grp += f.pane ? 0.02 : 0.01; }
     if (mode !== 'frame' && grp === 1 && cpos[2] < (+d.height || 0)) grp = 2; // looking from below deck level: sort the frame in with the rest
-    const depth = v[0] * fw[0] + v[1] * fw[1] + v[2] * fw[2];
+    const depth = v[0] * fw[0] + v[1] * fw[1] + v[2] * fw[2] - (f.lamp ? 300 : 0); // lamps sit on the riser face, keep them in front of it
     let col = f.col;
-    if (!f.flat && !f.glass && col.charAt(0) === '#') { const dl = (f.n[0] * light[0] + f.n[1] * light[1] + f.n[2] * light[2]) / ll; col = shadeHex(col, 0.62 + 0.42 * Math.max(0, dl)); }
-    out.push({pts: pts, grp: grp, depth: depth, col: col, board: f.board, glass: f.glass});
+    if (!f.flat && !f.glass && col.charAt(0) === '#') { const dl = (f.n[0] * light[0] + f.n[1] * light[1] + f.n[2] * light[2]) / ll; col = shadeHex(col, (0.62 + 0.42 * Math.max(0, dl)) * (eve ? 0.4 : 1)); }
+    else if (eve && col.charAt(0) === '#') col = shadeHex(col, 0.34);
+    else if (col.indexOf('rgb(') === 0 && !f.flat) { // board colours: tops stay as picked, sides fall into shade, everything dims at night
+      const dl = (f.n[0] * light[0] + f.n[1] * light[1] + f.n[2] * light[2]) / ll, k = Math.min(1.05, (0.62 + 0.42 * Math.max(0, dl)) / 0.914) * (eve ? 0.42 : 1);
+      col = 'rgb(' + col.slice(4, -1).split(',').map(x => Math.min(255, Math.round(x * k))).join(',') + ')'; }
+    if (eve && (f.lamp || f.pane)) col = f.lamp ? '#fff4d2' : '#e9b866';
+    out.push({pts: pts, grp: grp, depth: depth, col: col, board: f.board, glass: f.glass, glow: eve && (f.lamp || f.pane) ? (f.lamp ? 1 : 2) : 0});
   });
   out.sort((a, b) => a.grp - b.grp || b.depth - a.depth);
-  const sky = ctx.createLinearGradient(0, 0, 0, Ht); sky.addColorStop(0, '#cfe3f1'); sky.addColorStop(1, '#f4f7f2');
+  const sky = ctx.createLinearGradient(0, 0, 0, Ht);
+  if (eve) { sky.addColorStop(0, '#1b2440'); sky.addColorStop(0.55, '#3f3f63'); sky.addColorStop(1, '#c98a5e'); }
+  else { sky.addColorStop(0, '#cfe3f1'); sky.addColorStop(1, '#f4f7f2'); }
   ctx.fillStyle = sky; ctx.fillRect(0, 0, Wd, Ht);
   ctx.lineJoin = 'round';
   out.forEach(o => {
     ctx.beginPath(); o.pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.closePath();
     ctx.fillStyle = o.col; ctx.fill();
-    if (o.glass) { ctx.strokeStyle = 'rgba(80,110,125,.35)'; ctx.lineWidth = 0.8; }
-    else if (o.board) { ctx.strokeStyle = o.col; ctx.lineWidth = 0.6; }
-    else { ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = 0.7; }
+    if (o.glass) { ctx.strokeStyle = eve ? 'rgba(160,190,210,.25)' : 'rgba(80,110,125,.35)'; ctx.lineWidth = 0.8; }
+    else if (o.board || o.glow) { ctx.strokeStyle = o.col; ctx.lineWidth = 0.6; }
+    else { ctx.strokeStyle = eve ? 'rgba(0,0,0,.35)' : 'rgba(0,0,0,.22)'; ctx.lineWidth = 0.7; }
     ctx.stroke();
+    if (o.glow) { // a soft pool of warm light round each lamp, and spilling from the door
+      let x = 0, y = 0, r = 0; o.pts.forEach(p => { x += p[0]; y += p[1]; }); x /= o.pts.length; y /= o.pts.length;
+      o.pts.forEach(p => { r = Math.max(r, Math.hypot(p[0] - x, p[1] - y)); });
+      const R = o.glow === 1 ? Math.max(r * 7, 10) : r * 1.25, gr = ctx.createRadialGradient(x, y, 0, x, y, R);
+      gr.addColorStop(0, o.glow === 1 ? 'rgba(255,214,140,.55)' : 'rgba(255,200,120,.28)'); gr.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    }
   });
 }
 function dz3Draw(){
@@ -2110,7 +2169,7 @@ window.addEventListener('resize', () => { if (view === 'design' && dzLayer === '
 /* multi-level decks. Level 1 is the design itself; every other level is a design of its own with parentId pointing at
    level 1 and ox/oy (mm) placing it on level 1's plan. Each level has its own shape, height, frame, steps and balustrade.
    Name, client, job type, boards and oil are shared. Prices and materials add the levels together. */
-const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts', 'optOil', 'optBal', 'optSteps', 'north'];
+const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts', 'optOil', 'optBal', 'optSteps', 'north', 'balStyle', 'stepLights'];
 function levelRoot(d){ return d && d.parentId ? (state.designs.find(x => x.id === d.parentId) || d) : d; }
 function levelsOf(d){ const r = levelRoot(d); return r ? [r].concat(state.designs.filter(x => x.parentId === r.id)) : []; }
 function levelLabel(x, i){ return x.levelName || 'Level ' + (i + 1); }
@@ -2522,11 +2581,11 @@ function renderDesign(){
         f('From the corner (mm)', '<input type="number" data-dzstep="' + i + ':at" value="' + (s.at != null && s.at !== '' ? s.at : '') + '" step="10" min="0" placeholder="Centred">') +
         f('On which side', '<select data-dzstep="' + i + ':e">' + (() => { const sp = stepPlaces(d)[i], cur = sp ? sp.edge : -1; return dzEdges(d).filter(e => !e.house).map(e => '<option value="' + e.i + '"' + (e.i === cur ? ' selected' : '') + '>' + esc(e.label) + '</option>').join(''); })() + '</select>') +
         '<button type="button" class="btn small danger" data-act="dzDelStep" data-i="' + i + '">Remove</button></div>').join('') +
-      '<button type="button" class="btn small" data-act="dzAddStep">+ Add steps</button>' + (d.steps.length ? '<div class="checks"><label><input type="checkbox" data-dz="optSteps"' + (d.optSteps ? ' checked' : '') + '> Steps are optional for the client</label></div>' : '') +
+      '<button type="button" class="btn small" data-act="dzAddStep">+ Add steps</button>' + (d.steps.length ? '<div class="checks"><label><input type="checkbox" data-dz="optSteps"' + (d.optSteps ? ' checked' : '') + '> Steps are optional for the client</label><label><input type="checkbox" data-dz="stepLights"' + (d.stepLights ? ' checked' : '') + '> Step lights (see them in the 3D Evening view)</label></div>' : '') +
       (() => { const picked = Array.isArray(d.balSides) && d.balSides.length, BR = balRuns(d);
         return '<h3 style="margin:14px 0 4px">Balustrade</h3><p class="sub" style="margin:0 0 6px">Tick the sides it goes on. Openings are left for steps. Posts no more than ' + mm(+rules().balPost || 1500) + ' apart.</p><div class="edges">' +
           dzEdges(d).filter(e => !e.house).map(e => '<label class="chip' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzbal="' + e.i + '"' + (picked && d.balSides.indexOf(e.i) >= 0 ? ' checked' : '') + '> Side ' + (e.i + 1) + ': ' + esc(e.label) + '</label>').join('') + '</div>' +
-          (picked ? '<p class="sub" style="margin:6px 0 0"><b>' + (Math.round(BR.total / 100) / 10) + 'm</b> of balustrade, ' + BR.postCount + ' posts (corner posts shared).</p>' : '') + (picked || +d.balustrade ? '<div class="checks"><label><input type="checkbox" data-dz="optBal"' + (d.optBal ? ' checked' : '') + '> Balustrade is optional for the client</label></div>' : ''); })() +
+          (picked ? '<p class="sub" style="margin:6px 0 0"><b>' + (Math.round(BR.total / 100) / 10) + 'm</b> of balustrade, ' + BR.postCount + ' posts (corner posts shared).</p>' : '') + (picked || +d.balustrade ? '<div style="max-width:340px;margin-top:8px">' + f('Balustrade style', '<select data-dz="balStyle">' + opt(balStyle(d)[0], BAL_STYLES) + '</select>') + '</div><div class="checks"><label><input type="checkbox" data-dz="optBal"' + (d.optBal ? ' checked' : '') + '> Balustrade is optional for the client</label></div>' : ''); })() +
       '<div class="grid3" style="margin-top:12px">' + (Array.isArray(d.balSides) && d.balSides.length ? '' : f('Or balustrade metres (placed for you)', num('balustrade', d.balustrade, 0.1))) + f('Demolition (m²)', num('demo', d.demo, 0.1)) + f('Skip bins', num('skips', d.skips, 1)) + '</div></section>')) +
     '<section class="panel"><h2>Other items</h2><p class="sub">Anything else, priced + GST. Tick Optional to let the client choose it on the online quote.</p>' +
       d.extras.map((x, i) => '<div class="grid3 rowin">' + f('What', '<input data-dzextra="' + i + ':desc" value="' + esc(x.desc) + '">') + f('Qty', '<input type="number" data-dzextra="' + i + ':qty" value="' + (x.qty || '') + '" step="any">') +
@@ -2651,7 +2710,7 @@ function dzRefresh(){
   const plan = $('#dzPlan');
   if (plan && dzLayer === '3d') {
     if (!$('#dz3')) plan.innerHTML = '<div class="d3wrap"><canvas id="dz3" aria-label="3D view of the deck"></canvas></div>' +
-      '<div class="d3bar"><div class="segbtn">' + [['finished','Finished deck'],['frame','Frame only']].map(m => '<button type="button" data-act="dz3mode" data-m="' + m[0] + '"' + (dz3mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
+      '<div class="d3bar"><div class="segbtn">' + [['finished','Finished deck'],['evening','Evening'],['frame','Frame only']].map(m => '<button type="button" data-act="dz3mode" data-m="' + m[0] + '"' + (dz3mode === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
       '<button type="button" class="btn small" data-act="dz3reset">Reset view</button><button type="button" class="btn small" data-act="dz3save">Save picture</button></div>';
     dz3Bind(); dz3Draw();
   } else if (plan && dzLayer === 'levels') plan.innerHTML = levelsSvg(d);
@@ -2744,13 +2803,24 @@ function elevView(d, g, view){
   s += rect(h0, h1, zB, zJ, 'fill="' + PINE + '" ' + thin) + rect(h0, h1, zJ, H, 'fill="' + g.bp.col + '" ' + thin);
   const F = fasciaInfo(d, g); if (F) s += rect(h0, h1, H - F.h, H, 'fill="' + F.col + '" ' + thin);
   // balustrade
-  const BR = balRuns(d);
-  BR.runs.forEach(r => { const a = hOf(r.a), c = hOf(r.b);
-    r.posts.forEach(p => { const h = hOf(p); s += rect(h - 25, h + 25, H, H + 1000, 'fill="#5b6166"'); });
-    if (Math.abs(c - a) > 50) {
-      s += rect(a, c, H + 950, H + 1000, 'fill="#5b6166"') + rect(a, c, H + 100, H + 125, 'fill="#5b6166"');
-      let inf = ''; for (let x = Math.min(a, c) + 60; x < Math.max(a, c) - 30; x += 110) inf += line(x, H + 125, x, H + 950);
-      s += '<g stroke="#5b6166" stroke-width="' + Math.max(12, sw * 1.2) + '">' + inf + '</g>';
+  const BR = balRuns(d), bst = balStyle(d)[0], bcol = bst === 'timber' ? '#a8865a' : '#5b6166', gl = 'fill="#cfe6ee" stroke="#7fa3b1" stroke-width="' + sw + '"';
+  BR.runs.forEach(r => { const a = hOf(r.a), c = hOf(r.b), lo = Math.min(a, c), hi = Math.max(a, c);
+    if (bst === 'frameless') { // glass panels on spigots, no posts or rail
+      if (hi - lo > 50) { const k = Math.max(1, Math.round((hi - lo) / 1200));
+        for (let i = 0; i < k; i++) { const x0 = lo + (hi - lo) * i / k + 10, x1 = lo + (hi - lo) * (i + 1) / k - 10;
+          s += rect(x0, x1, H + 60, H + 1000, gl) + rect(x0 + 130, x0 + 180, H, H + 110, 'fill="#9aa1a6"') + rect(x1 - 180, x1 - 130, H, H + 110, 'fill="#9aa1a6"'); } }
+      top = Math.max(top, H + 1000); return;
+    }
+    r.posts.forEach(p => { const h = hOf(p), pw = bst === 'timber' ? 45 : 25; s += rect(h - pw, h + pw, H, H + 1000, 'fill="' + bcol + '"'); });
+    if (hi - lo > 50) {
+      s += rect(a, c, H + 950, H + 1000, 'fill="' + bcol + '"');
+      if (bst === 'glass') s += rect(lo + 50, hi - 50, H + 80, H + 940, gl);
+      else if (bst === 'wire') { let inf = ''; for (let z = H + 110; z < H + 950; z += 100) inf += line(lo, z, hi, z); s += '<g stroke="#8d969b" stroke-width="' + Math.max(6, sw * 0.7) + '">' + inf + '</g>'; }
+      else {
+        if (bst === 'timber') s += rect(a, c, H + 60, H + 100, 'fill="' + bcol + '"');
+        let inf = ''; for (let x = lo + 60; x < hi - 30; x += bst === 'blade' ? 150 : 142) inf += line(x, H + (bst === 'timber' ? 100 : 60), x, H + 950);
+        s += '<g stroke="' + bcol + '" stroke-width="' + Math.max(12, sw * 1.2) * (bst === 'blade' ? 2.5 : bst === 'timber' ? 2 : 1) + '">' + inf + '</g>';
+      }
     }
     top = Math.max(top, H + 1000);
   });
