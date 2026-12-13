@@ -2459,6 +2459,7 @@ function renderDesign(){
   let h = '<div class="viewhead"><div><button type="button" class="linkbtn" data-act="dzBack">&lsaquo; All designs</button>' +
     '<h1 style="margin-top:4px"><input class="titlein" data-dz="name" value="' + esc(d.name) + '" aria-label="Design name"></h1></div>' +
     '<div class="actions" style="margin:0"><button type="button" class="btn" data-act="dzPrint" data-kind="site">' + (resto || redeck ? 'Job sheet' : 'Site drawings') + '</button><button type="button" class="btn" data-act="dzPrint" data-kind="order">Materials list</button>' +
+    (resto || redeck ? '' : '<button type="button" class="btn" data-act="dzPrint" data-kind="pack">Plan pack (PDF)</button>') +
     '<button type="button" class="btn" data-act="dzPrint" data-kind="client">Client quote</button>' + (resto ? '' : '<button type="button" class="btn" data-act="dzShare">' + (levelRoot(d).share && levelRoot(d).share.accepted ? 'Online quote: accepted' : 'Online quote link') + '</button>') + (d.leadId ? '<button type="button" class="btn primary" data-act="dzUse">Use this price on the lead</button>' : '') + '</div></div>';
   h += '<div class="dz"><div class="dzplan"><div class="lvlbar">' + (multi ? LV.map((x, i) => '<button type="button" class="btn small' + (x === d ? ' primary' : '') + '" data-act="dzLevel" data-dz="' + x.id + '">' + esc(levelLabel(x, i)) + ' <span class="meta">' + mm(x.height) + '</span></button>').join('') : '') +
     (d.drawing ? '' : '<button type="button" class="btn small" data-act="dzAddLevel">+ Add a level</button>') + '</div>' +
@@ -2697,6 +2698,170 @@ function renderPrices(){
 }
 
 /* printable sheets */
+/* ---------- elevations: the deck seen from the front (bottom of the plan) and from the right ---------- */
+const PINE = '#d8c49a', METAL = '#8c949a', CONC = '#d6d4cc', INK = '#1c2420';
+function fasciaInfo(d, g){
+  if (!d.fascia || d.fascia === 'none') return null;
+  if (d.fascia === 'edge') return {h: g.fRows * g.cover, col: shadeHex(g.bp.col, 0.92), name: 'Fascia: ' + g.fRows + ' row' + pl(g.fRows) + ' of square edge boards to match'};
+  const p = prod(d.fascia); if (!p) return null;
+  return {h: d.fascia === 'fasciaEva150' ? 150 : 188, col: d.fascia === 'fasciaMerbau188' ? '#8a4428' : d.fascia === 'fasciaPine188' ? '#efebe2' : shadeHex(g.bp.col, 0.92), name: 'Fascia: ' + p.name};
+}
+function elevView(d, g, view){
+  const right = view === 'right', hOf = p => right ? -p[1] : p[0], outH = o => right ? -o[1] : o[0];
+  const R = rules(), H = Math.max(0, +d.height || 0), t = g.bp.t, jD = +String(g.jSize).split('x')[0] || 90, bD = +String(g.bSize).split('x')[0] || 90, ply = g.ply || 1;
+  const zJ = H - t, zB = zJ - jD, zU = zB - bD; // top of joists, top of bearers, underside of bearers
+  const hs = d.pts.map(hOf), h0 = Math.min(...hs), h1 = Math.max(...hs), W = h1 - h0;
+  const size = Math.max(W, 3000, H * 2), sw = size / 900, fs = size / 40;
+  const rect = (x0, x1, z0, z1, attr) => '<rect x="' + Math.min(x0, x1) + '" y="' + -Math.max(z0, z1) + '" width="' + Math.abs(x1 - x0) + '" height="' + Math.abs(z1 - z0) + '" ' + (attr || '') + '/>';
+  const line = (x0, z0, x1, z1, attr) => '<line x1="' + x0 + '" y1="' + -z0 + '" x2="' + x1 + '" y2="' + -z1 + '" ' + (attr || '') + '/>';
+  const txt = (x, z, s, attr) => '<text x="' + x + '" y="' + -z + '" font-size="' + fs + '" ' + (attr || '') + '>' + esc(s) + '</text>';
+  const thin = 'stroke="' + INK + '" stroke-width="' + sw * 0.6 + '"';
+  let back = '', s = '', lo = h0, hi = h1, top = H;
+  // the house: a wall behind the deck, or the end of a wall seen edge on
+  dzEdges(d).filter(e => e.house).forEach(e => { const a = hOf(e.a), b = hOf(e.b);
+    if (Math.abs(b - a) > 100) { back += rect(a, b, 0, H + 1100, 'fill="#efede7" stroke="#9aa39d" stroke-width="' + sw + '"') + txt((a + b) / 2, H + 650, 'House', 'text-anchor="middle" fill="#8a958f"'); }
+    else { const L = Math.abs(a - h0) < Math.abs(a - h1), x0 = L ? a - 230 : a, x1 = L ? a : a + 230; back += rect(x0, x1, 0, H + 1100, 'fill="#c9b8a6" stroke="#8a7a6a" stroke-width="' + sw + '"') + txt((x0 + x1) / 2, H + 1200, 'House', 'text-anchor="middle" fill="#8a7a6a"'); lo = Math.min(lo, x0); hi = Math.max(hi, x1); }
+    top = Math.max(top, H + 1100 + fs * 2);
+  });
+  // footings, and the stirrups or posts on them (one drawn where several line up)
+  const posts = g.clear > 500, fh = [...new Set(g.draw.foot.map(p => Math.round(hOf(p) / 20) * 20))];
+  fh.forEach(h => {
+    s += rect(h - 150, h + 150, -450, 0, 'fill="' + CONC + '" stroke="' + INK + '" stroke-width="' + sw * 0.6 + '" stroke-dasharray="' + sw * 4 + ' ' + sw * 3 + '"');
+    if (posts) s += rect(h - 45, h + 45, -350, zB, 'fill="#bba57c" ' + thin);
+    else if (zU > -200) s += rect(h - 30, h + 30, -250, Math.max(zU + bD * 0.75, -200), 'fill="' + METAL + '" ' + thin);
+    [0.3, 0.7].forEach(f => { if (zU > -100) s += '<circle cx="' + h + '" cy="' + -(zU + bD * f) + '" r="' + Math.max(8, sw * 1.5) + '" fill="' + INK + '"/>'; });
+  });
+  // bearers: seen along their length, or end on
+  g.draw.bearers.forEach(b => b.lines.forEach(l => { const a = hOf([l[0], l[1]]), c = hOf([l[2], l[3]]);
+    if (Math.abs(c - a) > 50) s += rect(a, c, zU, zB, 'fill="' + PINE + '" ' + thin);
+    else for (let i = 0; i < ply; i++) s += rect(a - ply * 22.5 + i * 45, a - ply * 22.5 + (i + 1) * 45, zU, zB, 'fill="' + PINE + '" ' + thin);
+  }));
+  // rim joist, boards, fascia
+  s += rect(h0, h1, zB, zJ, 'fill="' + PINE + '" ' + thin) + rect(h0, h1, zJ, H, 'fill="' + g.bp.col + '" ' + thin);
+  const F = fasciaInfo(d, g); if (F) s += rect(h0, h1, H - F.h, H, 'fill="' + F.col + '" ' + thin);
+  // balustrade
+  const BR = balRuns(d);
+  BR.runs.forEach(r => { const a = hOf(r.a), c = hOf(r.b);
+    r.posts.forEach(p => { const h = hOf(p); s += rect(h - 25, h + 25, H, H + 1000, 'fill="#5b6166"'); });
+    if (Math.abs(c - a) > 50) {
+      s += rect(a, c, H + 950, H + 1000, 'fill="#5b6166"') + rect(a, c, H + 100, H + 125, 'fill="#5b6166"');
+      let inf = ''; for (let x = Math.min(a, c) + 60; x < Math.max(a, c) - 30; x += 110) inf += line(x, H + 125, x, H + 950);
+      s += '<g stroke="#5b6166" stroke-width="' + Math.max(12, sw * 1.2) + '">' + inf + '</g>';
+    }
+    top = Math.max(top, H + 1000);
+  });
+  // steps
+  stepPlaces(d).forEach(sp => { const SG = stepGeom(d, d.steps[sp.idx]), a = hOf(sp.a), c = hOf(sp.b), rise = SG.rise;
+    if (Math.abs(c - a) > 50) { // seen face on: a riser and a tread nosing for each step
+      for (let k = 1; k <= SG.n; k++) { const zt = H - k * rise; s += rect(a, c, Math.max(0, zt - rise), zt - t, 'fill="' + shadeHex(g.bp.col, 0.78) + '" ' + thin) + rect(a, c, zt - t, zt, 'fill="' + g.bp.col + '" ' + thin); }
+    } else { // seen from the side: the stringer and each tread going out from the deck
+      const sg = Math.sign(outH(sp.out)) || 1, run = SG.n * SG.going;
+      s += '<polygon points="' + [[a, zB], [a, zB - 190], [a + sg * (run + 100), 0], [a + sg * (run + 100), 190]].map(p => p[0] + ',' + -p[1]).join(' ') + '" fill="' + PINE + '" ' + thin + '/>';
+      for (let k = 1; k <= SG.n; k++) { const zt = H - k * rise, x0 = a + sg * (k - 1) * SG.going, x1 = a + sg * k * SG.going; s += rect(x0, x1 + sg * 20, zt - t, zt, 'fill="' + g.bp.col + '" ' + thin); }
+      lo = Math.min(lo, a + sg * (run + 100)); hi = Math.max(hi, a + sg * (run + 100));
+    }
+  });
+  // ground
+  let gr = line(lo - 600, 0, hi + 600, 0, 'stroke="' + INK + '" stroke-width="' + sw * 1.4 + '"');
+  for (let x = lo - 600; x < hi + 600; x += 160) gr += line(x, 0, x - 110, -110, 'stroke="' + INK + '" stroke-width="' + sw * 0.5 + '"');
+  // dimensions: overall length under the ground, height on the left
+  const dim = 'stroke="' + INK + '" stroke-width="' + sw * 0.7 + '"', tk = fs * 0.35, zd = -650 - fs;
+  let dm = line(h0, zd, h1, zd, dim) + line(h0, zd - tk, h0, zd + tk, dim) + line(h1, zd - tk, h1, zd + tk, dim) + txt((h0 + h1) / 2, zd - fs * 1.2, mm(W), 'text-anchor="middle"');
+  const xd = lo - 600 - fs * 0.8;
+  dm += line(xd, 0, xd, H, dim) + line(xd - tk, 0, xd + tk, 0, dim) + line(xd - tk, H, xd + tk, H, dim) + txt(xd - fs * 0.5, H / 2, mm(H) + ' to top of boards', 'text-anchor="middle" transform="rotate(-90 ' + (xd - fs * 0.5) + ' ' + -H / 2 + ')"');
+  if (!posts && zU > 0) dm += txt((h0 + h1) / 2, zU / 2, mm(zU) + ' clear under the bearers', 'text-anchor="middle" font-size="' + fs * 0.8 + '" fill="#5f6b65"');
+  // labels down the right, each with a leader line to what it names
+  const nearest = arr => arr.reduce((m, h) => Math.abs(h - h1) < Math.abs(m - h1) ? h : m, arr[0]);
+  const bh = [].concat(...g.draw.bearers.map(b => b.lines.map(l => { const a = hOf([l[0], l[1]]), c = hOf([l[2], l[3]]); return Math.abs(c - a) > 50 ? Math.max(a, c) - 200 : a; })));
+  const items = [['Decking: ' + g.bp.name + ', ' + g.gap + 'mm gaps', h1 - 300, H - t / 2]];
+  if (F) items.push([F.name, h1 - 200, H - F.h / 2]);
+  items.push(['Joists: ' + String(g.jSize).replace('x', ' x ') + ' H3 MGP10 at ' + mm(g.jGap) + ' centres, rim joist all round', h1 - 120, (zB + zJ) / 2]);
+  if (bh.length) items.push(['Bearers: ' + g.bLabel + ' H3 MGP10', nearest(bh), (zU + zB) / 2]);
+  if (fh.length) items.push([posts ? 'H4 posts 90 x 90, 2 M10 cup head bolts each' : (g.stirrup || 'Galv L stirrups') + ', 2 M10 bolts each', nearest(fh), posts ? zU / 2 : Math.max(zU, 0) / 2 - 60]);
+  if (fh.length) items.push(['Concrete footing, ' + R.concreteBags + ' bags each. Size and depth to suit the soil', nearest(fh) + 150, -300]);
+  if (BR.runs.length) items.push(['Balustrade 1000mm high, gaps under 125mm', Math.max(...BR.runs.map(r => Math.max(hOf(r.a), hOf(r.b)))), H + 975]);
+  // numbered tags down the right, each with a leader to what it names. The words go in the key beside the drawing
+  const lx = hi + 500 + fs, gap = fs * 1.5; let zPrev = Infinity, lab = '';
+  items.sort((p, q) => q[2] - p[2]).forEach(it => { const zl = Math.min(it[2], zPrev - gap), n = elevKey ? elevKey(it[0]) : ''; zPrev = zl;
+    lab += line(it[1], it[2], lx - fs * 0.6, zl, 'stroke="#5f6b65" stroke-width="' + sw * 0.6 + '"') + '<circle cx="' + it[1] + '" cy="' + -it[2] + '" r="' + fs * 0.15 + '" fill="#5f6b65"/>' +
+      '<circle cx="' + lx + '" cy="' + -zl + '" r="' + fs * 0.6 + '" fill="#fff" stroke="' + INK + '" stroke-width="' + sw * 0.7 + '"/>' + txt(lx, zl - fs * 0.36, n, 'text-anchor="middle" font-weight="bold" font-size="' + fs * 0.85 + '"'); });
+  return {body: back + s + gr + dm + lab, x0: xd - fs * 2.2, x1: lx + fs, y0: -top - fs, y1: -Math.min(zd - fs * 1.6, zPrev - gap) + fs, fs: fs, sw: sw};
+}
+let elevKey = null;
+function elevationsSvg(d, g){
+  const key = []; elevKey = label => { let i = key.indexOf(label); if (i < 0) { key.push(label); i = key.length - 1; } return String(i + 1); };
+  const V = [['Front elevation (seen from the bottom of the plan)', elevView(d, g, 'front')], ['Side elevation (seen from the right of the plan)', elevView(d, g, 'right')]];
+  elevKey = null;
+  const fs = Math.max(...V.map(v => v[1].fs)), ww = V.map(v => v[1].x1 - v[1].x0), hh = V.map(v => v[1].y1 - v[1].y0 + fs * 2.8);
+  // stacked or side by side, whichever prints bigger on the sheet
+  const fit = (W, H) => Math.max(W / (SHEET_W - 96), H / (SHEET_H - 55));
+  const side = fit(ww[0] + ww[1] + fs * 3, Math.max(...hh)) < fit(Math.max(...ww), hh[0] + hh[1]);
+  let y = 0, x = 0, body = '', w = 0, hTot = 0;
+  V.forEach((v, i) => { const e = v[1]; let yy = side ? 0 : y;
+    yy += fs * 2; body += '<text x="' + x + '" y="' + yy + '" font-size="' + fs * 1.15 + '" font-weight="bold" fill="' + INK + '">' + esc(v[0]) + '</text>';
+    yy += fs * 0.8; body += '<g transform="translate(' + (x - e.x0) + ' ' + (yy - e.y0) + ')">' + e.body + '</g>';
+    yy += e.y1 - e.y0 + fs * 1.5;
+    if (side) { w = x + ww[i]; x += ww[i] + fs * 3; hTot = Math.max(hTot, yy); } else { y = yy; w = Math.max(w, ww[i]); hTot = y; } });
+  y = hTot;
+  return {svg: '<svg class="plansvg" viewBox="0 0 ' + w + ' ' + y + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">' + body + '</svg>',
+    key: '<h3 style="margin:0 0 4px">Key</h3><ol class="key">' + key.map(k => '<li>' + esc(k) + '</li>').join('') + '</ol>' + '<p class="meta">Heights in mm from the finished ground. Check levels on site.</p>'};
+}
+/* ---------- typical section through the deck, and where it meets the house. Drawn at about 1:10, heights shortened when the deck is high ---------- */
+function sectionSvg(d, g){
+  const R = rules(), bp = g.bp, t = bp.t, gp = g.gap, bw = bp.w, jD = +String(g.jSize).split('x')[0] || 90, bD = +String(g.bSize).split('x')[0] || 90, ply = g.ply || 1;
+  const posts = g.clear > 500, clr = Math.max(60, Math.min(g.clear, posts ? 450 : 300)), cut = g.clear > clr + 20; // drawn clearance under the bearer
+  const zU = clr, zB = zU + bD, zJ = zB + jD, zT = zJ + t, fs = 34, sw = 1.3, key = [], kn = l => { let i = key.indexOf(l); if (i < 0) { key.push(l); i = key.length - 1; } return String(i + 1); };
+  const rect = (x0, x1, z0, z1, attr) => '<rect x="' + Math.min(x0, x1) + '" y="' + -Math.max(z0, z1) + '" width="' + Math.abs(x1 - x0) + '" height="' + Math.abs(z1 - z0) + '" ' + (attr || '') + '/>';
+  const line = (x0, z0, x1, z1, attr) => '<line x1="' + x0 + '" y1="' + -z0 + '" x2="' + x1 + '" y2="' + -z1 + '" ' + (attr || '') + '/>';
+  const txt = (x, z, s, attr) => '<text x="' + x + '" y="' + -z + '" font-size="' + fs + '" ' + (attr || '') + '>' + esc(s) + '</text>';
+  const thin = 'stroke="' + INK + '" stroke-width="' + sw + '"', clip = !bp.timber;
+  const groundHatch = (x0, x1) => { let h = line(x0, 0, x1, 0, 'stroke="' + INK + '" stroke-width="' + sw * 2 + '"'); for (let x = x0; x < x1; x += 40) h += line(x, 0, x - 30, -30, 'stroke="' + INK + '" stroke-width="' + sw * 0.6 + '"'); return h; };
+  const footing = (cx, top) => rect(cx - 150, cx + 150, -450, 0, 'fill="' + CONC + '" stroke="' + INK + '" stroke-width="' + sw + '" stroke-dasharray="6 4"') + (top || '');
+  const boards = (x0, x1) => { let s = '', x = x0; while (x + bw <= x1) { s += rect(x, x + bw, zJ, zT, 'fill="' + bp.col + '" ' + thin);
+      s += clip ? rect(x + bw + gp / 2 - 6, x + bw + gp / 2 + 6, zJ, zJ + t * 0.6, 'fill="#333"') : line(x + 25, zT, x + 25, zJ - 45, 'stroke="#555" stroke-width="3"') + line(x + bw - 25, zT, x + bw - 25, zJ - 45, 'stroke="#555" stroke-width="3"');
+      x += bw + gp; } return s; };
+  const callouts = (items, lx) => { let s = '', zPrev = Infinity; items.sort((p, q) => q[2] - p[2]).forEach(it => { const zl = Math.min(it[2], zPrev - fs * 1.5); zPrev = zl;
+    s += line(it[1], it[2], lx - fs * 0.6, zl, 'stroke="#5f6b65" stroke-width="1.2"') + '<circle cx="' + it[1] + '" cy="' + -it[2] + '" r="4" fill="#5f6b65"/>' +
+      '<circle cx="' + lx + '" cy="' + -zl + '" r="' + fs * 0.6 + '" fill="#fff" stroke="' + INK + '" stroke-width="1.5"/>' + txt(lx, zl - fs * 0.36, kn(it[0]), 'text-anchor="middle" font-weight="bold" font-size="' + fs * 0.85 + '"'); }); return {s: s, low: zPrev}; };
+  const fixName = clip ? 'CAMO hidden clips in the gaps, ' + (bp.per || 1) + ' per joist' : '2 x 10g x 65 stainless decking screws per joist, pre-drill and countersink';
+  // detail 1: through the frame, across the boards
+  const W1 = 1000, cx = 500;
+  let s1 = groundHatch(-60, W1 + 60) + footing(cx);
+  if (posts) s1 += rect(cx - 45 - 90, cx - 45, -350, zB, 'fill="#bba57c" ' + thin) + [0.3, 0.7].map(f => '<circle cx="' + (cx - 90) + '" cy="' + -(zU + bD * f) + '" r="6" fill="' + INK + '"/>').join('');
+  else s1 += rect(cx - ply * 22.5 - 6, cx - ply * 22.5, -220, zU + bD * 0.85, 'fill="' + METAL + '" ' + thin) + rect(cx - ply * 22.5 - 6, cx + ply * 22.5 + 6, zU - 6, zU, 'fill="' + METAL + '"');
+  for (let i = 0; i < ply; i++) s1 += rect(cx - ply * 22.5 + i * 45, cx - ply * 22.5 + (i + 1) * 45, zU, zB, 'fill="' + PINE + '" ' + thin);
+  s1 += rect(0, W1, zB, zJ, 'fill="' + PINE + '" ' + thin) + rect(0, W1, zJ, zJ + 3, 'fill="#222"');
+  s1 += '<path d="M' + (cx + ply * 22.5) + ' ' + -(zB + 40) + ' h18 v' + 40 + ' h22" fill="none" stroke="' + METAL + '" stroke-width="5"/>';
+  s1 += boards(0, W1);
+  if (cut) s1 += txt(cx + 170, zU / 2, 'Height varies, ' + mm(g.clear) + ' here', 'font-size="' + fs * 0.85 + '" fill="#5f6b65"');
+  const c1 = callouts([
+    ['Decking: ' + bp.name + ', ' + gp + 'mm gaps', W1 - 60, zT - t / 2], [fixName, clip ? W1 - 140 : W1 - 175, zJ + (clip ? 6 : -20)],
+    ['Joist tape on top of every joist', W1 - 40, zJ + 1.5], ['Joist ' + String(g.jSize).replace('x', ' x ') + ' H3 MGP10 at ' + mm(g.jGap) + ' centres', W1 - 30, (zB + zJ) / 2],
+    ['Triple grip, every joist to every bearer', cx + ply * 22.5 + 30, zB + 20], ['Bearer ' + g.bLabel + ' H3 MGP10', cx, (zU + zB) / 2],
+    [posts ? 'H4 post 90 x 90, 2 M10 cup head bolts' : (g.stirrup || 'Galv L stirrup').replace(/s$/, '') + ', 2 M10 bolts', posts ? cx - 90 : cx - ply * 22.5 - 3, posts ? zU - 60 : Math.max(20, zU / 2)],
+    ['Concrete footing, ' + R.concreteBags + ' bags. Size and depth to suit the soil', cx + 150, -250], ['Ground', W1 - 10, 0]], W1 + 60);
+  const detail1 = {body: s1 + c1.s, w: W1 + 60 + fs * 2, top: zT + 60, low: Math.min(-470, c1.low - fs)};
+  // detail 2: where the deck meets the house wall (only if a side is against the house)
+  let detail2 = null;
+  if (g.wallCount) {
+    const W2 = 700; let s2 = groundHatch(0, W2 + 40);
+    s2 += rect(-230, 0, -200, zT + 450, 'fill="#c9b8a6" ' + thin); for (let z = -200; z < zT + 450; z += 86) s2 += line(-230, z, 0, z, 'stroke="#8a7a6a" stroke-width="1"');
+    for (let i = 0; i < ply; i++) s2 += rect(i * 45, (i + 1) * 45, zU + jD * 0, zB, 'fill="' + PINE + '" ' + thin);
+    s2 += line(-150, (zU + zB) / 2, ply * 45 + 20, (zU + zB) / 2, 'stroke="' + METAL + '" stroke-width="10"') + rect(ply * 45, ply * 45 + 16, (zU + zB) / 2 - 16, (zU + zB) / 2 + 16, 'fill="' + METAL + '"');
+    s2 += rect(0, W2, zB, zJ, 'fill="' + PINE + '" ' + thin) + rect(0, W2, zJ, zJ + 3, 'fill="#222"') + boards(10, W2);
+    const c2 = callouts([['House wall', -115, zT + 300], ['Wall plate ' + g.bLabel + ' H3 MGP10, fixed to the wall', ply * 22.5, zU + 15],
+      ['M10 x 135 galv mungo every ' + mm(+R.wallFix || 850) + 'mm', ply * 45 + 8, (zU + zB) / 2], ['Joists sit on the wall plate, triple grip each', W2 - 80, (zB + zJ) / 2],
+      ['Keep the top of the boards below the door sill and clear of weep holes', -10, zT + 30]], W2 + 60);
+    detail2 = {body: s2 + c2.s, w: 230 + W2 + 60 + fs * 2, x0: -260, top: zT + 470, low: Math.min(-220, c2.low - fs)};
+  }
+  // stack the details with a heading each
+  let y = 0, body = '', w = detail1.w + 60;
+  [['Typical section through the frame', detail1, 0], detail2 ? ['Where the deck meets the house', detail2, detail2.x0] : null].filter(Boolean).forEach(v => {
+    const D = v[1]; y += fs * 2; body += '<text x="0" y="' + y + '" font-size="' + fs * 1.15 + '" font-weight="bold" fill="' + INK + '">' + esc(v[0]) + '</text>'; y += fs;
+    body += '<g transform="translate(' + (-v[2] + 20) + ' ' + (y + D.top) + ')">' + D.body + '</g>'; y += D.top - D.low + fs; w = Math.max(w, D.w + 60); });
+  return {svg: '<svg class="plansvg" viewBox="0 0 ' + w + ' ' + y + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">' + body + '</svg>',
+    key: '<h3 style="margin:0 0 4px">Key</h3><ol class="key">' + key.map(k => '<li>' + esc(k) + '</li>').join('') + '</ol>' + (cut ? '<p class="meta">Height under the bearer shortened to fit. Actual: ' + mm(g.clear) + 'mm.</p>' : '')};
+}
 /* ---------- drawing sheets: A4 landscape frame, title block, plans at a true scale ---------- */
 const SHEET_W = 273, SHEET_H = 184; // printable A4 landscape inside 12mm margins, in mm
 const SCALES = [10, 20, 25, 50, 75, 100, 150, 200, 250, 500, 1000];
@@ -2744,7 +2909,7 @@ function sheetPage(title, d, main, side, opt){
   return '<div class="page sheet"><div class="sframe"><div class="sbody' + (opt.flow ? ' flow' : '') + (opt.cols ? ' cols' : '') + '"><div class="smain">' + main + '</div>' + (side ? '<aside class="sside">' + side + '</aside>' : '') + '</div>' +
     titleBlock(title, d, scale) + '</div></div>';
 }
-function openSheetWin(title, body){
+function openSheetWin(title, body, pack){
   let n = 0; const total = (body.match(/%%SN%%/g) || []).length;
   body = body.replace(/%%SN2%%([\s\S]*?)%%SN%%/g, (m, mid) => { n++; return String(n).padStart(2, '0') + mid + n; }).replace(/%%ST%%/g, total);
   const w = window.open('', '_blank');
@@ -2754,17 +2919,17 @@ function openSheetWin(title, body){
     'h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:18px 0 6px}.meta{color:#5f6b65}.head{display:flex;justify-content:space-between;gap:20px;border-bottom:2px solid #1e6b47;padding-bottom:10px;margin-bottom:14px}' +
     'table{width:100%;border-collapse:collapse;margin:6px 0}td,th{border-bottom:1px solid #dfe3dd;padding:5px 6px;text-align:left;vertical-align:top}th{background:#f3f4f1;font-size:12px}' +
     'svg{width:100%;height:auto;max-height:640px;display:block;margin:8px 0;border:1px solid #dfe3dd}.total{font-size:22px;font-weight:bold;color:#1e6b47}.bar{max-width:1060px;margin:12px auto 0;text-align:right}' +
-    '.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#1e6b47;color:#fff;cursor:pointer}.pre{white-space:pre-wrap}.sign{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px}.sign div{border-top:1px solid #888;padding-top:4px}' +
+    '.bar .hint{color:#5f6b65;margin-right:10px}.bar button{font:inherit;padding:8px 16px;border-radius:8px;border:0;background:#1e6b47;color:#fff;cursor:pointer}.pre{white-space:pre-wrap}.sign{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:30px}.sign div{border-top:1px solid #888;padding-top:4px}' +
     'img.r3{width:100%;max-height:560px;object-fit:contain;display:block;margin:10px 0 2px;border:1px solid #dfe3dd;border-radius:6px}.two3{display:grid;grid-template-columns:1fr 1fr;gap:14px}.two3 figure{margin:0}.two3 figcaption{font-size:13px;color:#555;text-align:center}' +
     '.qr{display:flex;gap:16px;align-items:center;margin:14px 0;padding:12px;border:1px solid #dfe3dd;border-radius:10px;page-break-inside:avoid}.qr img{width:110px;height:110px;object-fit:contain;flex:none}' +
     '.page.sheet{width:283mm;max-width:none;padding:5mm;box-sizing:border-box}.sframe{border:1.6px solid #1c2420;min-height:' + SHEET_H + 'mm;box-sizing:border-box;display:flex;flex-direction:column}' +
-    '.sbody{flex:1;display:flex;gap:4mm;padding:4mm 5mm 3mm}.smain{flex:1;min-width:0;display:flex;align-items:center;justify-content:center}.sbody.flow .smain{display:block}.sbody.flow svg{max-height:85mm}.sbody.cols .smain{columns:2;column-gap:6mm;font-size:11px}.sbody.flow table{font-size:11px;break-inside:avoid}.sbody.flow td,.sbody.flow th{padding:3px 5px}.sbody.flow h2,.sbody.flow h3{margin-top:0;break-after:avoid}' +
-    '.sheet svg{border:0;margin:0}.sheet img.r3{max-height:135mm}.sside{width:84mm;flex:none;font-size:11px;border-left:1px solid #dfe3dd;padding-left:4mm}.sside table{font-size:11px}.sside td,.sside th{padding:3px 4px}.sside .meta{font-size:10.5px}' +
+    '.sbody{flex:1;display:flex;gap:4mm;padding:4mm 5mm 3mm}.smain{flex:1;min-width:0;display:flex;align-items:center;justify-content:center}.sbody.flow .smain{display:block}.sbody.flow svg{max-height:75mm}.sbody.cols .smain{columns:2;column-gap:6mm;font-size:11px}.sbody.flow table{font-size:11px;break-inside:avoid}.sbody.flow td,.sbody.flow th{padding:3px 5px}.sbody.flow h2,.sbody.flow h3{margin-top:0;break-after:avoid}' +
+    '.sheet svg{border:0;margin:0}.sheet img.r3{max-height:135mm}.sside{width:84mm;flex:none;font-size:11px;border-left:1px solid #dfe3dd;padding-left:4mm}.sside table{font-size:11px}.sside td,.sside th{padding:3px 4px}.sside .meta{font-size:10.5px}.tight{font-size:11px}.tight td,.tight th{padding:2px 5px}.sside ol.key{margin:0 0 6px;padding-left:18px}.sside ol.key li{margin-bottom:3px}' +
     '.tb{display:grid;grid-template-columns:1.35fr 1.15fr 1.6fr 1.5fr;border-top:1.6px solid #1c2420;font-size:10px;line-height:1.35;page-break-inside:avoid}.tb>div{padding:2mm 3mm;border-left:1px solid #1c2420}.tb>div:first-child{border-left:0}' +
     '.tb .k{display:block;color:#5f6b65;font-size:7.5px;text-transform:uppercase;letter-spacing:.06em}.tb>div>div{margin-bottom:1.2mm}.tb .big{font-size:15px;font-weight:bold;line-height:1.15}.tb .tbnote{color:#5f6b65;font-size:8.5px}' +
     '.tbbiz{display:flex;gap:3mm;align-items:center}.tbbiz img{max-height:17mm;max-width:30mm;object-fit:contain}.tbg{display:grid;grid-template-columns:1fr 1fr;column-gap:3mm}' +
     '@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0;page-break-after:always}.page.sheet{width:auto;padding:0}.bar{display:none}@page{size:A4 landscape;margin:12mm}}' +
-    '</style></head><body><div class="bar"><button onclick="window.print()">Print or save as PDF</button></div>' + body + '</body></html>');
+    '</style></head><body><div class="bar"><span class="hint">' + (pack ? 'Plan pack: every drawing, the materials and notes. ' : '') + 'To keep a PDF, pick <b>Save as PDF</b> as the printer, A4 landscape, scale 100%.</span> <button onclick="window.print()">Print or save as PDF</button></div>' + body + '</body></html>');
   w.document.close();
 }
 function sheetHead(title, d){
@@ -2772,13 +2937,96 @@ function sheetHead(title, d){
   return '<div class="head"><div><h1>' + esc(title) + '</h1><div class="meta">' + esc(d.name) + (l ? ' · ' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') : '') + ' · ' + longDay(today()) + '</div></div>' +
     '<div style="text-align:right"><b>' + esc(B.legal || state.settings.business || 'Quote Board') + '</b>' + (B.abn ? '<div class="meta">ABN ' + esc(B.abn) + '</div>' : '') + (B.phone ? '<div class="meta">' + esc(B.phone) + '</div>' : '') + (B.email ? '<div class="meta">' + esc(B.email) + '</div>' : '') + '</div></div>';
 }
+function boardsInfoHtml(d, g){
+  const R = rules(), nJoins = g.draw.rows.reduce((s, r) => s + (r.joins || []).length, 0), longest = Math.max.apply(null, g.runs.concat([0]));
+  return '<table><tbody><tr><th>Boards</th><td>' + esc(g.bp.name) + ', ' + g.gap + 'mm gaps, running ' + (d.dir === 'v' ? 'up and down the page' : 'across the page') + '</td></tr>' +
+    '<tr><th>Rows</th><td>' + g.rows.length + ' rows in the field' + (d.frame ? ', inside a one-board picture frame (mitred corners)' : '') + '</td></tr>' +
+    '<tr><th>Longest run</th><td>' + mm(longest) + 'mm' + (g.bp.len && longest > g.bp.len * 1000 ? ', longer than a ' + g.bp.len + 'm board, so join on a doubled joist' : '') + '</td></tr>' +
+    (nJoins ? '<tr><th>Joins</th><td>' + nJoins + ' butt joins, shown on the plan. Each lands on a joist, and the next row never joins on the same or the next joist.' + (g.draw.randomLen ? ' Random lengths: lay them as they come and keep to the stagger, the plan is a guide.' : '') + '</td></tr>' : '') +
+    '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + ' on the sides not against the house</td></tr>' +
+    (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
+}
+// the drawing sheets for one deck (one level), in build order: [title, html]
+function siteSheets(d, g){
+  const R = rules();
+  const sched = '<table><tbody>' +
+    '<tr><th>Deck</th><td>' + m2(g.area) + ' m², ' + mm(g.perim) + 'mm perimeter, height to top of boards ' + mm(d.height) + 'mm</td></tr>' +
+    '<tr><th>Joists</th><td>' + g.jSize + ' H3 MGP10 at ' + mm(g.jGap) + 'mm centres max (' + R.joistSpacing + 'mm rule), rim joists all round' + (d.frame ? ', doubled where field boards stop at the picture frame' : '') + '</td></tr>' +
+    '<tr><th>Bearers</th><td>' + g.bearerCount + ' bearers, each ' + g.bLabel + ' H3 MGP10, joists overhang the end bearers ' + R.bearerInset + 'mm. Spacing shown on the left of the plan.</td></tr>' +
+    '<tr><th>Footings</th><td>' + g.footCount + ' footings, ' + g.stirrup + ', ' + R.concreteBags + ' bags of concrete each, at ' + mm(R.postSpacing) + 'mm max along each bearer</td></tr>' +
+    '<tr><th>Fixings</th><td>Triple grip every joist to bearer, joist tape on all joists</td></tr></tbody></table>';
+  const S = [], add = (t, main, side, opt) => S.push([t, sheetPage(t, d, main, side, opt)]);
+  add('Framing plan', planSvg(d, g, {frame: true, dims: true, print: true}), sched, {fit: true});
+  if (g.footCount) add('Footing set-out plan', setoutSvg(d, g, {print: true}), setoutTable(d, g), {fit: true});
+  const EV = elevationsSvg(d, g), SC = sectionSvg(d, g);
+  add('Elevations', EV.svg, EV.key, {fit: true});
+  add('Typical sections', SC.svg, SC.key, {fit: true});
+  if (stepPlaces(d).length) add('Step layout', stepsHtml(d, g, {print: true}), '', {flow: true});
+  if (g.cuts && g.cuts.length) add('Cutting list: joists and bearers', cutListHtml(g, true), '', {flow: true, cols: true});
+  add('Board layout', planSvg(d, g, {boards: true, dims: true, print: true}), boardsInfoHtml(d, g), {fit: true});
+  add('3D views', '<div class="two3" style="width:100%"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
+    '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div>');
+  return S;
+}
+function allLevelsSheet(r, d){
+  const L = levelsOf(r);
+  return sheetPage('All levels', r, levelsSvg(d, {print: true}), '<table><tbody>' +
+    L.map((x, i) => '<tr><th>' + esc(levelLabel(x, i)) + '</th><td>' + mm(x.height) + 'mm to top of boards, ' + m2(dzCalc(x).area) + ' m²' + (x.parentId ? ', placed ' + mm(x.ox) + ' across and ' + mm(x.oy) + ' down from ' + esc(levelLabel(r, 0)) + 's top left corner' : '') + '</td></tr>').join('') +
+    levelJoins(L).filter(j => j.diff).map(j => '<tr><th>' + esc(j.a + ' to ' + j.b) + '</th><td>' + mm(j.diff) + 'mm drop: ' + j.risers + ' risers of ' + mm(j.rise) + 'mm where they meet</td></tr>').join('') + '</tbody></table>', {fit: true});
+}
+function materialsSheet(r){
+  const A = dzCalcAll(r), grp = {}; A.lines.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
+  return sheetPage('Materials schedule', r, Object.keys(grp).map(k => '<h3 style="margin:0 0 4px">' + esc(k) + '</h3><table><thead><tr><th>Item</th><th>Qty</th><th>Unit</th></tr></thead><tbody>' +
+    grp[k].map(x => '<tr><td>' + esc(x.name) + '</td><td>' + x.qty + '</td><td>' + esc(x.unit) + '</td></tr>').join('') + '</tbody></table>').join('') +
+    (A.multi ? '<p class="meta">All ' + A.levels.length + ' levels together.</p>' : '') + '<p class="meta">Quantities include the waste allowance. Check against the plans before ordering.</p>', '', {flow: true, cols: true});
+}
+function notesSheet(r){
+  const L = levelsOf(r), g = dzCalc(r), R = rules(), bp = g.bp, high = L.some(x => (+x.height || 0) >= 1000), house = L.some(x => x.house && x.house.length), steps = L.some(x => x.steps && x.steps.length);
+  const sec = (h, items) => '<h3 style="margin:0 0 4px">' + h + '</h3><ul style="margin:0 0 10px;padding-left:18px">' + items.filter(Boolean).map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>';
+  return sheetPage('General notes', r,
+    sec('General', ['These drawings are a builder\'s layout for the deck shown. They are not an engineering design. Where a building permit, certifier or engineer is involved, their requirements come first.',
+      'All dimensions are in mm. Check every dimension and level on site before ordering or cutting.', 'Read these notes with all the other sheets in this set.']) +
+    sec('Before digging', ['Locate underground services (Before You Dig Australia) before digging any footing.', 'Footing size and depth to suit the soil and the site. ' + R.concreteBags + ' bags of concrete allowed for each footing.']) +
+    sec('Frame', ['Framing timber is H3 treated MGP10 pine. Posts in the ground are H4.', 'Joists ' + String(g.jSize).replace('x', ' x ') + ' at ' + mm(g.jGap) + 'mm centres maximum, with spans kept within the MGP10 deck joist span table.',
+      'Bearers ' + g.bLabel + '. Joists overhang the outside bearers by no more than ' + mm(+R.maxOverhang || 450) + 'mm.', 'Triple grip every joist to every bearer. Joist tape on top of every joist.', 'Seal any cut ends of treated timber.',
+      'All fixings galvanised or stainless steel.', house ? 'Wall plate fixed to the house with M10 x 135 galv mungoes at ' + mm(+R.wallFix || 850) + 'mm centres. Keep subfloor vents and weep holes clear, and the top of the boards below the door sill.' : '']) +
+    sec('Decking', [bp.name + ' with ' + g.gap + 'mm gaps.', bp.timber ? 'Face fixed with two 10g x 65 stainless decking screws at every joist. Pre-drill near board ends.' : 'Fixed with hidden clips, installed to the board maker\'s instructions. Square edge boards are face screwed with colour matched screws.',
+      'Butt joins land on a joist, staggered so the next row never joins on the same or the next joist.', r.frame ? 'Picture frame border with mitred corners, on a doubled joist where the field boards stop.' : '',
+      'Leave the space under the deck open to air so the frame can dry out.', r.oil && bp.timber ? 'Oil the timber, ' + R.coats + ' coats, following the tin.' : '']) +
+    ((high || steps) ? sec('Balustrade and steps', [high ? 'Where the deck is more than 1m above the ground below, a balustrade at least 1m high with gaps under 125mm is required under the building code.' : '',
+      steps ? 'Steps: all risers the same height, between 115 and 190mm. Goings 240 to 355mm. Twice the rise plus the going between 550 and 700mm.' : '']) : ''), '', {flow: true, cols: true});
+}
+function coverSheet(r, list){
+  const L = levelsOf(r), A = dzCalcAll(r), g = dzCalc(r), l = r.leadId ? find(r.leadId) : null;
+  const facts = [['Deck', m2(A.area) + ' m²' + (L.length > 1 ? ' over ' + L.length + ' levels' : '')], ['Height', L.map(x => mm(x.height) + 'mm').join(', ') + ' to top of boards'],
+    ['Boards', g.bp.name], ['Frame', String(g.jSize).replace('x', ' x ') + ' joists on ' + g.bLabel + ' bearers, H3 MGP10']];
+  return sheetPage('Cover and drawing list', r, '<div style="display:grid;grid-template-columns:1.5fr 1fr;gap:6mm;width:100%;align-items:start">' +
+    '<img class="r3" style="margin:0;max-height:100mm" src="' + dz3Image(r, g, 'finished', 1400, 900) + '" alt="3D view of the deck">' +
+    '<div><div style="font-size:26px;font-weight:bold;line-height:1.1;margin-bottom:2mm">Deck plans</div><div style="font-size:15px;margin-bottom:4mm">' + esc(r.name) + (l ? '<br>' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') : '') + '</div>' +
+    '<table class="tight"><tbody>' + facts.map(f => '<tr><th>' + f[0] + '</th><td>' + esc(f[1]) + '</td></tr>').join('') + '</tbody></table>' +
+    '<h3 style="margin:3mm 0 2px">Drawings in this set</h3>' + drawList(['Cover and drawing list'].concat(list.map(s => s[0]))) + '</div></div>');
+}
+// sheet list on the cover: two columns once it gets long so the cover stays on one page
+function drawList(names){
+  const tbl = (a, o) => '<table class="tight" style="margin:0"><thead><tr><th>Sheet</th><th>Drawing</th></tr></thead><tbody>' + a.map((n, i) => '<tr><td>' + (i + o + 1) + '</td><td>' + esc(n) + '</td></tr>').join('') + '</tbody></table>';
+  if (names.length <= 12) return tbl(names, 0);
+  const h = Math.ceil(names.length / 2);
+  return '<div style="display:grid;grid-template-columns:1fr 1fr;gap:3mm;font-size:11px">' + tbl(names.slice(0, h), 0) + tbl(names.slice(h), h) + '</div>';
+}
+// the whole set in one go: cover, every drawing for every level, materials and notes. Print it, or save it as a PDF.
+function dzPack(d0){
+  const L = levelsOf(d0), r = L[0], multi = L.length > 1, list = [];
+  if (multi) list.push(['All levels', allLevelsSheet(r, d0)]);
+  L.forEach((x, i) => siteSheets(x, dzCalc(x)).forEach(s => list.push(multi ? [levelLabel(x, i) + ': ' + s[0], s[1].replace(/(<div class="big">)/g, '$1' + esc(levelLabel(x, i)) + ': ')] : s)));
+  list.push(['Materials schedule', materialsSheet(r)], ['General notes', notesSheet(r)]);
+  openSheetWin('Plan pack: ' + r.name, coverSheet(r, list) + list.map(s => s[1]).join(''), true);
+}
 function dzPrint(kind, dIn, sink){
   const d = dIn || curDesign(); if (!d) return;
+  if (kind === 'pack') { dzPack(d); return; }
   const openSheet = sink || openSheetWin;
   if (kind === 'site' && !sink && levelsOf(d).length > 1) { // one set of drawings per level, after a plan of all the levels
-    const L = levelsOf(d), r = L[0]; let body = sheetPage('All levels', r, levelsSvg(d, {print: true}), '<table><tbody>' +
-      L.map((x, i) => '<tr><th>' + esc(levelLabel(x, i)) + '</th><td>' + mm(x.height) + 'mm to top of boards, ' + m2(dzCalc(x).area) + ' m²' + (x.parentId ? ', placed ' + mm(x.ox) + ' across and ' + mm(x.oy) + ' down from ' + esc(levelLabel(r, 0)) + 's top left corner' : '') + '</td></tr>').join('') +
-      levelJoins(L).filter(j => j.diff).map(j => '<tr><th>' + esc(j.a + ' to ' + j.b) + '</th><td>' + mm(j.diff) + 'mm drop: ' + j.risers + ' risers of ' + mm(j.rise) + 'mm where they meet</td></tr>').join('') + '</tbody></table>', {fit: true});
+    const L = levelsOf(d), r = L[0]; let body = allLevelsSheet(r, d);
     L.forEach((x, i) => dzPrint('site', x, (title, html) => { body += html.replace(/(<h1>|<div class="big">)/g, '$1' + esc(levelLabel(x, i)) + ': '); }));
     openSheet('Site drawings: ' + r.name, body); return;
   }
@@ -2802,34 +3050,14 @@ function dzPrint(kind, dIn, sink){
     return;
   }
   if (kind === 'site') {
-    const sched = '<table><tbody>' +
-      '<tr><th>Deck</th><td>' + m2(g.area) + ' m², ' + mm(g.perim) + 'mm perimeter, height to top of boards ' + mm(d.height) + 'mm</td></tr>' +
-      '<tr><th>Joists</th><td>' + g.jSize + ' H3 MGP10 at ' + mm(g.jGap) + 'mm centres max (' + R.joistSpacing + 'mm rule), rim joists all round' + (d.frame ? ', doubled where field boards stop at the picture frame' : '') + '</td></tr>' +
-      '<tr><th>Bearers</th><td>' + g.bearerCount + ' bearers, each ' + g.bLabel + ' H3 MGP10, joists overhang the end bearers ' + R.bearerInset + 'mm. Spacing shown on the left of the plan.</td></tr>' +
-      '<tr><th>Footings</th><td>' + g.footCount + ' footings, ' + g.stirrup + ', ' + R.concreteBags + ' bags of concrete each, at ' + mm(R.postSpacing) + 'mm max along each bearer</td></tr>' +
-      '<tr><th>Fixings</th><td>Triple grip every joist to bearer, joist tape on all joists</td></tr></tbody></table>';
-    const nJoins = g.draw.rows.reduce((s, r) => s + (r.joins || []).length, 0);
-    const boardsInfo = '<table><tbody><tr><th>Boards</th><td>' + esc(g.bp.name) + ', ' + g.gap + 'mm gaps, running ' + (d.dir === 'v' ? 'up and down the page' : 'across the page') + '</td></tr>' +
-      '<tr><th>Rows</th><td>' + g.rows.length + ' rows in the field' + (d.frame ? ', inside a one-board picture frame (mitred corners)' : '') + '</td></tr>' +
-      '<tr><th>Longest run</th><td>' + mm(Math.max.apply(null, g.runs.concat([0]))) + 'mm' + (g.bp.len && Math.max.apply(null, g.runs.concat([0])) > g.bp.len * 1000 ? ', longer than a ' + g.bp.len + 'm board, so join on a doubled joist' : '') + '</td></tr>' +
-      (nJoins ? '<tr><th>Joins</th><td>' + nJoins + ' butt joins, shown on the plan. Each lands on a joist, and the next row never joins on the same or the next joist.' + (g.draw.randomLen ? ' Random lengths: lay them as they come and keep to the stagger, the plan is a guide.' : '') + '</td></tr>' : '') +
-      '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + ' on the sides not against the house</td></tr>' +
-      (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
     if (d.kind === 'redeck') {
       openSheet('Job sheet: ' + d.name,
-        sheetPage('Re-deck: board layout', d, planSvg(d, g, {boards: true, dims: true, print: true}), '<p>' + esc(overviewText(d, g)) + '</p>' + boardsInfo +
+        sheetPage('Re-deck: board layout', d, planSvg(d, g, {boards: true, dims: true, print: true}), '<p>' + esc(overviewText(d, g)) + '</p>' + boardsInfoHtml(d, g) +
           '<p class="meta">Once the old boards are up, check every joist and mark any rotten or damaged framing on the plan before laying.' + (g.draw.breakers.length ? ' Breaker boards need a joist under each side: add one where the frame has none.' : '') + '</p>', {fit: true}) +
         sheetPage('3D view', d, '<figure style="margin:0;width:100%"><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure>'));
       return;
     }
-    openSheet('Site drawings: ' + d.name,
-      sheetPage('Framing plan', d, planSvg(d, g, {frame: true, dims: true, print: true}), sched, {fit: true}) +
-      (g.footCount ? sheetPage('Footing set-out plan', d, setoutSvg(d, g, {print: true}), setoutTable(d, g), {fit: true}) : '') +
-      (g.cuts && g.cuts.length ? sheetPage('Cutting list: joists and bearers', d, cutListHtml(g, true), '', {flow: true, cols: true}) : '') +
-      (stepPlaces(d).length ? sheetPage('Step layout', d, stepsHtml(d, g, {print: true}), '', {flow: true}) : '') +
-      sheetPage('Board layout', d, planSvg(d, g, {boards: true, dims: true, print: true}), boardsInfo, {fit: true}) +
-      sheetPage('3D views', d, '<div class="two3" style="width:100%"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
-      '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div>'));
+    openSheet('Site drawings: ' + d.name, siteSheets(d, g).map(x => x[1]).join(''));
   }
   if (kind === 'order') {
     const grp = {}; A.lines.forEach(x => { (grp[x.grp] = grp[x.grp] || []).push(x); });
