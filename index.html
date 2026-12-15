@@ -103,6 +103,13 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent)}
 .seg label{border:1px solid var(--line);border-radius:8px;padding:7px 11px}
 .seg label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
 .seg input,.checks input,.chip input,.toggle input{width:auto;display:inline-block;margin:0}
+.shapepick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 12px}
+.shapepick label{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;margin:0;border:1px solid var(--line);border-radius:9px;padding:6px 3px 5px;font-size:12.5px;line-height:1.2;text-align:center;color:var(--ink);cursor:pointer;background:#fff}
+.shapepick label:hover{border-color:#b9c4bd}
+.shapepick label:has(input:checked),.shapepick label.on{border-color:var(--accent);background:var(--accent-soft);box-shadow:0 0 0 1px var(--accent) inset}
+.shapepick input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.shapepick label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.undobar{display:inline-flex;gap:6px;margin-left:auto}
 .checks{display:flex;flex-wrap:wrap;gap:8px 18px;margin:2px 0 12px}
 label.chip{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:13.5px;background:#fff}
 label.chip.on{border-color:#9ccbb2;background:var(--accent-soft);color:var(--accent)}
@@ -133,7 +140,7 @@ tbody tr:hover{background:#fafbf9}
 td.c,th.c{text-align:center}
 .lvlbar{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .drawsvg{cursor:crosshair;border:1px solid var(--line,#dde3de);border-radius:8px}
-.drawtype{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}.drawtype input{flex:1 1 180px}.drawdirs{display:flex;gap:4px;flex-wrap:wrap}
+.drawtype{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}.drawtype input{flex:1 1 180px}.drawdirs{display:grid;grid-template-columns:repeat(4,auto);gap:4px}
 .drawsides{width:100%;border-collapse:collapse;margin-top:6px}.drawsides td{padding:3px 4px;vertical-align:middle}.drawsides input[type=number]{width:96px}.drawsides .chip{margin:0}
 .cutgrid{display:grid;grid-template-columns:1fr 1.3fr;gap:10px;align-items:start}@media(max-width:700px){.cutgrid{grid-template-columns:1fr}}
 .cuttab td,.cuttab th{padding:4px 8px}
@@ -1231,6 +1238,10 @@ function dzCalc(d){
     else cands.push({y: inward ? y + inset : y - inset});
   } });
   if (!cands.length) cands.push({y: bb.y0 + inset}, {y: bb.y1 - inset});
+  // a curved or pointed end has no straight edge to sit a bearer under: put one in near that end anyway
+  const cy0 = Math.min(...cands.map(c => c.y)), cy1 = Math.max(...cands.map(c => c.y));
+  if (cy0 > bb.y0 + inset + 150) cands.push({y: bb.y0 + inset});
+  if (cy1 < bb.y1 - inset - 150) cands.push({y: bb.y1 - inset});
   cands.sort((a, b) => a.y - b.y);
   const ys = []; cands.forEach(c => { const last = ys[ys.length - 1]; if (!last || c.y - last.y > 150) ys.push(c); else if (c.wall) last.wall = 1, last.y = c.y; });
   const walls = ys.filter(c => c.wall);
@@ -1250,6 +1261,7 @@ function dzCalc(d){
     if (!lines[lines.length - 1].wall && o2 > maxOver + 1) spanIssues.push('The joists hang ' + mm(o2) + 'mm past the last bearer, more than the ' + mm(maxOver) + 'mm allowed.');
   }
   spanIssues.forEach(w => warn.push(w));
+  if (d.tpl && d.tpl.kind === 'curve') warn.push('Curved front: the frame shown is a guide. Joists that run out past the last full bearer into the curve need a curved trimmer or extra footings. Set it out on site.');
   const bys = lines.map(c => c.y);
   const bearers = [], foot = [], wallPieces = []; let mungos = 0;
   lines.forEach(c => {
@@ -1712,11 +1724,49 @@ function setoutTable(d, g){
   return h;
 }
 /* shape templates, sizes in metres */
+/* starter shapes. Each has a length L and width W in metres, some have two more sizes a and b (labels below).
+   The first side (from the top left corner along the top) is the house side unless the shape says otherwise. */
+const SHAPES = [
+  ['rect', 'Rectangle', {}],
+  ['L', 'L-shape', {a: 'Cut-out length (m)', b: 'Cut-out width (m)'}],
+  ['T', 'T-shape', {a: 'Front part width (m)', b: 'Back part depth (m)'}],
+  ['U', 'U-shape', {a: 'Gap width (m)', b: 'Gap depth (m)'}],
+  ['wrap', 'Wraparound', {a: 'House corner length (m)', b: 'House corner depth (m)'}],
+  ['angled', 'Angled corners', {a: 'Corner cut (m)'}],
+  ['curve', 'Curved front', {b: 'Curve depth (m)'}]];
+const SHAPE_HOUSE = {wrap: [1, 2]};
+const isTpl = k => SHAPES.some(s => s[0] === k);
 function tplPoints(tp){
-  const L = Math.max(0.3, +tp.L || 0) * 1000, W = Math.max(0.3, +tp.W || 0) * 1000;
-  const a = Math.min(L - 300, Math.max(100, (+tp.a || 0) * 1000)), b = Math.min(W - 300, Math.max(100, (+tp.b || 0) * 1000));
-  if (tp.kind === 'L') return [[0, 0], [L - a, 0], [L - a, b], [L, b], [L, W], [0, W]];
+  const L = Math.max(0.6, +tp.L || 0) * 1000, W = Math.max(0.6, +tp.W || 0) * 1000, k = tp.kind;
+  const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const a = cl((+tp.a || 0) * 1000, 100, L - 300), b = cl((+tp.b || 0) * 1000, 100, W - 300);
+  if (k === 'L') return [[0, 0], [L - a, 0], [L - a, b], [L, b], [L, W], [0, W]];
+  if (k === 'wrap') return [[0, 0], [L - a, 0], [L - a, b], [L, b], [L, W], [0, W]]; // the house sits in the cut-out corner
+  if (k === 'T') { const s = Math.min(a, L - 300), x0 = Math.round((L - s) / 2); return [[0, 0], [L, 0], [L, b], [x0 + s, b], [x0 + s, W], [x0, W], [x0, b], [0, b]]; }
+  if (k === 'U') { const g = Math.min(a, L - 600), x0 = Math.round((L - g) / 2); return [[0, 0], [L, 0], [L, W], [x0 + g, W], [x0 + g, W - b], [x0, W - b], [x0, W], [0, W]]; }
+  if (k === 'angled') { const c = cl((+tp.a || 0) * 1000, 100, Math.min(L, W) / 2 - 50); return [[0, 0], [L, 0], [L, W - c], [L - c, W], [c, W], [0, W - c]]; }
+  if (k === 'curve') { // the front bows out by b, drawn as short straight sides so the frame and boards can be worked out
+    const s = cl((+tp.b || 0) * 1000, 0, Math.min(W - 300, L / 2)); if (s < 50) return [[0, 0], [L, 0], [L, W], [0, W]];
+    const R = (L * L / 4 + s * s) / (2 * s), cy = W - R, half = Math.asin(Math.min(1, (L / 2) / R)), n = Math.max(6, Math.min(14, Math.round(L / 600))), P = [[0, 0], [L, 0]];
+    for (let i = 0; i <= n; i++) { const t = -half + 2 * half * i / n; P.push([Math.round(L / 2 + R * Math.sin(-t)), Math.round(cy + R * Math.cos(t))]); }
+    P[2] = [L, W - s]; P[P.length - 1] = [0, W - s]; return P;
+  }
   return [[0, 0], [L, 0], [L, W], [0, W]];
+}
+// sensible extra sizes when a shape is first picked, so it never comes up squashed
+function tplDefaults(tp){
+  const L = +tp.L || 6, W = +tp.W || 4, r1 = x => Math.round(x * 10) / 10;
+  if (tp.kind === 'L') { tp.a = r1(L * 0.4); tp.b = r1(W * 0.45); }
+  if (tp.kind === 'T') { tp.a = r1(L * 0.45); tp.b = r1(W * 0.5); }
+  if (tp.kind === 'U') { tp.a = r1(L * 0.35); tp.b = r1(W * 0.45); }
+  if (tp.kind === 'wrap') { tp.a = r1(L * 0.6); tp.b = r1(W * 0.6); }
+  if (tp.kind === 'angled') tp.a = r1(Math.min(L, W) * 0.25);
+  if (tp.kind === 'curve') tp.b = r1(Math.min(W * 0.3, 1.2));
+}
+function shapeIcon(k){
+  const P = tplPoints(Object.assign({kind: k, L: 6, W: 4}, (() => { const t = {kind: k, L: 6, W: 4}; tplDefaults(t); return t; })())), hs = SHAPE_HOUSE[k] || [0];
+  return '<svg viewBox="-400 -700 6800 5200" width="54" height="40" aria-hidden="true"><polygon points="' + P.map(p => p.join(',')).join(' ') + '" fill="#c98a5e" stroke="#6b4a2b" stroke-width="120" stroke-linejoin="round"/>' +
+    hs.map(i => { const p = P[i], q = P[(i + 1) % P.length]; return '<line x1="' + p[0] + '" y1="' + p[1] + '" x2="' + q[0] + '" y2="' + q[1] + '" stroke="#2a64a8" stroke-width="380" stroke-linecap="round"/>'; }).join('') + '</svg>';
 }
 function overviewText(d, g){
   if (d.kind === 'resto' && g.resto) {
@@ -2591,7 +2641,9 @@ function sceneFor(d, g, mode){
 function drawSnap(d, p){
   const P = d.drawPts, last = P[P.length - 1];
   let x = Math.round(p[0] / 50) * 50, y = Math.round(p[1] / 50) * 50;
-  if (last) { const dx = x - last[0], dy = y - last[1]; if (Math.abs(dy) <= Math.abs(dx) * 0.18) y = last[1]; else if (Math.abs(dx) <= Math.abs(dy) * 0.18) x = last[0]; }
+  if (last) { const dx = x - last[0], dy = y - last[1], ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ay <= ax * 0.18) y = last[1]; else if (ax <= ay * 0.18) x = last[0];
+    else if (Math.abs(ax - ay) <= Math.max(ax, ay) * 0.15) { const m = Math.round((ax + ay) / 2 / 50) * 50; x = last[0] + Math.sign(dx) * m; y = last[1] + Math.sign(dy) * m; } } // close to 45°: make it exactly 45°
   if (P.length >= 2) { const f = P[0]; if (Math.abs(x - f[0]) < 200) x = f[0]; if (Math.abs(y - f[1]) < 200) y = f[1]; }
   return [x, y];
 }
@@ -2624,7 +2676,7 @@ function drawSidesHtml(d){
   const P = d.drawPts;
   let h = '<p class="sub" style="margin:0 0 8px">Start with the side against the house. Tap each corner on the grid, or type a side and pick its direction. Tap the red start corner (or Finish) to close the shape.</p>' +
     '<div class="drawtype"><input type="number" id="dzLen" min="50" step="10" placeholder="Side length in mm, e.g. 4200" inputmode="numeric">' +
-    '<div class="drawdirs">' + [['u','↑ Up'],['l','← Left'],['r','Right →'],['d','↓ Down']].map(x => '<button type="button" class="btn small" data-act="dzDrawDir" data-dir="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>';
+    '<div class="drawdirs">' + [['u','↑ Up'],['l','← Left'],['r','Right →'],['d','↓ Down'],['ul','↖ 45°'],['ur','↗ 45°'],['dl','↙ 45°'],['dr','↘ 45°']].map(x => '<button type="button" class="btn small" data-act="dzDrawDir" data-dir="' + x[0] + '">' + x[1] + '</button>').join('') + '</div></div>';
   if (P.length > 1) h += '<table class="drawsides"><tbody>' + P.slice(1).map((p, i) => { const q = P[i]; return '<tr><td>Side ' + (i + 1) + (i === 0 ? ' <span class="meta">(house)</span>' : '') + '</td><td><input type="number" data-dzdside="' + i + '" value="' + Math.round(Math.hypot(p[0] - q[0], p[1] - q[1])) + '" step="10" min="50"> mm</td></tr>'; }).join('') +
     (P.length >= 3 ? '<tr class="meta"><td>Closing side</td><td>' + mm(Math.hypot(P[0][0] - P[P.length - 1][0], P[0][1] - P[P.length - 1][1])) + ' mm</td></tr>' : '') + '</tbody></table>';
   h += '<div class="actions" style="margin:8px 0 0">' + (P.length ? '<button type="button" class="btn small" data-act="dzDrawUndo">Undo last corner</button><button type="button" class="btn small" data-act="dzDrawClear">Clear</button>' : '') +
@@ -2665,6 +2717,7 @@ function renderDesigns(){
 function renderDesign(){
   const d = curDesign();
   if (!d) { view = 'designs'; return renderDesigns(); }
+  histStart(d);
   const R = rules(), opt = (v, list) => list.map(o => '<option value="' + o[0] + '"' + (String(v) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
   const boards = Object.keys(PRODUCTS).filter(k => PRODUCTS[k].cat === 'board').map(k => [k, PRODUCTS[k].name]);
   const leads = state.leads.filter(l => l.stage !== 'lost' || l.id === d.leadId).sort((a, b) => a.name.localeCompare(b.name)).map(l => [l.id, l.name + (l.suburb ? ', ' + l.suburb : '')]);
@@ -2684,7 +2737,9 @@ function renderDesign(){
     (resto || redeck ? '' : '<button type="button" class="btn" data-act="dzPrint" data-kind="pack">Plan pack (PDF)</button>') +
     '<button type="button" class="btn" data-act="dzPrint" data-kind="client">Client quote</button>' + (resto ? '' : '<button type="button" class="btn" data-act="dzShare">' + (levelRoot(d).share && levelRoot(d).share.accepted ? 'Online quote: accepted' : 'Online quote link') + '</button>') + (d.leadId ? '<button type="button" class="btn primary" data-act="dzUse">Use this price on the lead</button>' : '') + '</div></div>';
   h += '<div class="dz"><div class="dzplan"><div class="lvlbar">' + (multi ? LV.map((x, i) => '<button type="button" class="btn small' + (x === d ? ' primary' : '') + '" data-act="dzLevel" data-dz="' + x.id + '">' + esc(levelLabel(x, i)) + ' <span class="meta">' + mm(x.height) + '</span></button>').join('') : '') +
-    (d.drawing ? '' : '<button type="button" class="btn small" data-act="dzAddLevel">+ Add a level</button>') + '</div>' +
+    (d.drawing ? '' : '<button type="button" class="btn small" data-act="dzAddLevel">+ Add a level</button>') +
+    '<span class="undobar"><button type="button" class="btn small" data-act="dzUndo" title="Undo (Ctrl+Z)"' + (dzHist.i > 0 ? '' : ' disabled') + '>&#8630; Undo</button>' +
+    '<button type="button" class="btn small" data-act="dzRedo" title="Redo (Ctrl+Y)"' + (dzHist.i < dzHist.list.length - 1 ? '' : ' disabled') + '>Redo &#8631;</button></span></div>' +
     '<div class="segbtn" style="margin-bottom:8px">' +
     [['shape','Shape'],['boards','Boards'],['frame','Frame'],['setout','Set-out'],['steps','Steps'],['3d','3D']].concat(multi ? [['levels','All levels']] : []).filter(m => !(d.drawing && m[0] !== 'shape') && !((resto || redeck) && (m[0] === 'frame' || m[0] === 'setout' || m[0] === 'steps')) && !(m[0] === 'steps' && !stepPlaces(d).length)).map(m => '<button type="button" data-act="dzLayer" data-layer="' + m[0] + '"' + (dzLayer === m[0] ? ' class="on"' : '') + '>' + m[1] + '</button>').join('') + '</div>' +
     '<div id="dzPlan"></div><p class="meta" id="dzHint"></p></div>';
@@ -2692,10 +2747,12 @@ function renderDesign(){
     '<section class="panel"><h2>Job type</h2><div class="seg">' + [['build','New deck build'],['redeck','Re-deck (new boards, existing frame)'],['resto','Deck restoration (sand and oil)']].map(k => '<label><input type="radio" name="dzkind" data-dz="kind" value="' + k[0] + '"' + (d.kind === k[0] ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div></section>' +
     '<section class="panel"><h2>Client</h2>' + f('', '<select data-dz="leadId"><option value="">Not linked to a lead</option>' + opt(d.leadId, leads) + '</select>') + '</section>' +
     levelPanel(d) +
-    '<section class="panel"><h2>Shape</h2><div class="seg">' + [['draw','Draw it'],['rect','Rectangle'],['L','L-shape']].map(k => '<label><input type="radio" name="dzk" data-dz="tpl.kind" value="' + k[0] + '"' + (tp.kind === k[0] || (k[0] === 'draw' && tp.kind === 'custom') ? ' checked' : '') + '> ' + k[1] + '</label>').join('') + '</div>' +
+    '<section class="panel"><h2>Shape</h2><div class="shapepick">' + SHAPES.map(s => [s[0], s[1], shapeIcon(s[0])]).concat([['draw', tp.kind === 'custom' ? 'Your own shape' : 'Draw it', '<svg viewBox="0 0 54 40" width="54" height="40" aria-hidden="true"><path d="M8 32 L8 10 L30 10 L30 20 L46 20 L46 32 Z" fill="none" stroke="#6b4a2b" stroke-width="2.4" stroke-dasharray="4 3" stroke-linejoin="round"/><circle cx="8" cy="32" r="3.2" fill="#b4442c"/></svg>']]).map(k =>
+        '<label' + (tp.kind === k[0] || (k[0] === 'draw' && tp.kind === 'custom') ? ' class="on"' : '') + '><input type="radio" name="dzk" data-dz="tpl.kind" value="' + k[0] + '"' + (tp.kind === k[0] || (k[0] === 'draw' && tp.kind === 'custom') ? ' checked' : '') + '>' + k[2] + '<span>' + k[1] + '</span></label>').join('') + '</div>' +
       (d.drawing ? '<div id="dzDrawSide">' + drawSidesHtml(d) + '</div>' :
-      ((tp.kind === 'rect' || tp.kind === 'L') ? '<div class="grid2">' + f('Length (m)', num('tpl.L', tp.L, 0.01)) + f('Width (m)', num('tpl.W', tp.W, 0.01)) +
-        (tp.kind === 'L' ? f('Cut-out length (m)', num('tpl.a', tp.a, 0.01)) + f('Cut-out width (m)', num('tpl.b', tp.b, 0.01)) : '') + '</div>' : '') +
+      (isTpl(tp.kind) ? (() => { const S = SHAPES.find(s => s[0] === tp.kind)[2];
+        return '<div class="grid2">' + f(tp.kind === 'wrap' ? 'Overall length (m)' : 'Length (m)', num('tpl.L', tp.L, 0.01)) + f(tp.kind === 'wrap' ? 'Overall width (m)' : 'Width (m)', num('tpl.W', tp.W, 0.01)) +
+          (S.a ? f(S.a, num('tpl.a', tp.a, 0.01)) : '') + (S.b ? f(S.b, num('tpl.b', tp.b, 0.01)) : '') + '</div>'; })() : '') +
       '<p class="sub">Type a side to change it, or drag the corners on the plan (snaps to 50mm). Sides against the house get no fascia.</p>' +
       '<table class="drawsides"><tbody>' + d.pts.map((p, i) => { const q = d.pts[(i + 1) % d.pts.length]; return '<tr><td>Side ' + (i + 1) + '</td><td><input type="number" data-dzside="' + i + '" value="' + Math.round(Math.hypot(q[0] - p[0], q[1] - p[1])) + '" step="10" min="50"> mm</td>' +
         '<td><label class="chip' + (d.house.indexOf(i) >= 0 ? ' on' : '') + '"><input type="checkbox" data-dzhouse="' + i + '"' + (d.house.indexOf(i) >= 0 ? ' checked' : '') + '> House</label></td></tr>'; }).join('') + '</tbody></table>' +
@@ -2888,7 +2945,31 @@ function dzRefresh(){
   const bk = $('#dzBrk'); if (bk && ae.dzbreak == null) bk.innerHTML = breakPanel(d, g);
   const br = $('#dzBear'); if (br && ae.dzbear == null) br.innerHTML = bearPanel(d, g);
 }
-function touch(d){ d.updated = today(); save(); }
+function touch(d){ d.updated = today(); save(); if (state.designs.indexOf(d) >= 0) histNote(d); }
+/* undo and redo while designing: a copy of the design (every level) after each change. The yard photo and the
+   online quote link are left out, so undo never brings back a removed photo or breaks a quote that was sent. */
+let dzHist = {id: '', list: [], i: -1};
+function histSnap(r){ return JSON.stringify(levelsOf(r).map(x => { const c = Object.assign({}, x); delete c.photo; delete c.share; delete c.updated; return c; })); }
+function histStart(d){ const r = levelRoot(d); if (r && dzHist.id !== r.id) dzHist = {id: r.id, list: [histSnap(r)], i: 0}; }
+function histNote(d){
+  const r = levelRoot(d); if (!r) return;
+  if (dzHist.id !== r.id) { histStart(r); return; }
+  const s = histSnap(r); if (s === dzHist.list[dzHist.i]) return;
+  dzHist.list = dzHist.list.slice(0, dzHist.i + 1); dzHist.list.push(s);
+  if (dzHist.list.length > 60) dzHist.list.shift(); dzHist.i = dzHist.list.length - 1;
+  const u = $('[data-act="dzUndo"]'), rd = $('[data-act="dzRedo"]'); if (u) u.disabled = false; if (rd) rd.disabled = true;
+}
+function histGo(step){
+  const d = curDesign(), r = d && levelRoot(d); if (!r || dzHist.id !== r.id) return;
+  const j = dzHist.i + step; if (j < 0 || j >= dzHist.list.length) { toast(step < 0 ? 'Nothing to undo.' : 'Nothing to redo.'); return; }
+  dzHist.i = j;
+  const arr = JSON.parse(dzHist.list[j]), old = levelsOf(r), ids = old.map(x => x.id), at = state.designs.indexOf(r);
+  arr.forEach(x => { x.updated = today(); const o = old.find(y => y.id === x.id); if (o && o.share) x.share = o.share; });
+  if (r.photo) arr[0].photo = r.photo;
+  state.designs = state.designs.filter(x => ids.indexOf(x.id) < 0); state.designs.splice(Math.min(at, state.designs.length), 0, ...arr);
+  if (!arr.some(x => x.id === designId)) designId = arr[0].id;
+  dzSel = -1; dzDrag = null; save(); renderMain();
+}
 function renderPrices(){
   const S = state.settings, R = rules(), RT = rates(), P = S.prices || {};
   const cats = [['board','Decking boards'],['frame','Framing timber'],['fascia','Fascia'],['fix','Footings and fixings'],['other','Finishing']];
@@ -3349,9 +3430,12 @@ function dzNew(leadId, kind){
 }
 function dzSet(d, key, val){
   if (key.indexOf('tpl.') === 0) {
-    const k = key.slice(4); d.tpl[k] = k === 'kind' ? val : +val; if (k === 'kind') d.balSides = null;
+    const k = key.slice(4), n0 = d.pts.length; d.tpl[k] = k === 'kind' ? val : +val; if (k === 'kind') { d.balSides = null; tplDefaults(d.tpl); }
     if (k === 'kind' && val === 'draw') { d.drawing = true; d.drawPts = []; dzSel = -1; dzLayer = 'shape'; touch(d); renderMain(); return; }
-    if (d.tpl.kind === 'rect' || d.tpl.kind === 'L') { d.pts = tplPoints(d.tpl); d.house = [0]; dzSel = -1; d.drawing = false; d.drawPts = []; }
+    if (isTpl(d.tpl.kind)) {
+      d.pts = tplPoints(d.tpl); dzSel = -1; d.drawing = false; d.drawPts = [];
+      if (k === 'kind' || d.pts.length !== n0) { d.breaks = null; d.bearerPos = null; d.house = (SHAPE_HOUSE[d.tpl.kind] || [0]).slice(); d.steps.forEach(s => { s.e = null; }); } // a new shape: house side and steps start fresh
+    }
     touch(d); renderMain(); return;
   }
   if (key.indexOf('act.') === 0) {
@@ -4288,7 +4372,7 @@ async function sync(){
         const merged = mergeBoards(s.base, state, cloud);
         if (!same(merged, state)) {
           state = board(merged);
-          undoStack = []; // undo would roll back the other device's work
+          undoStack = []; dzHist = {id: '', list: [], i: -1}; // undo would roll back the other device's work
           try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
           render();
         }
@@ -4447,7 +4531,7 @@ async function signOut(){
   const s = getSync().session;
   syncEpoch++; clearTimeout(syncTimer);
   setSync({});
-  state = board(); undoStack = [];
+  state = board(); undoStack = []; dzHist = {id: '', list: [], i: -1};
   save(); setSyncText(''); view = 'today'; render();
   if (s) sbFetch('/auth/v1/logout?scope=local', {method: 'POST'}, s.access).catch(() => {});
 }
@@ -4506,6 +4590,8 @@ document.addEventListener('click', e => {
     case 'dzNewRedeck': dzNew('', 'redeck'); break;
     case 'dzLevel': designId = b.dataset.dz; dzSel = -1; dz3cam = null; renderMain(); break;
     case 'dzAddLevel': dzAddLevel(); break;
+    case 'dzUndo': histGo(-1); break;
+    case 'dzRedo': histGo(1); break;
     case 'dzLvlPlace': { const d = curDesign(); if (!d || !d.parentId) break; levelPlace(d, b.dataset.where); touch(d); renderMain(); break; }
     case 'dzDrawDir': case 'dzDrawUndo': case 'dzDrawClear': case 'dzDrawDone': case 'dzRedraw': {
       const d = curDesign(); if (!d) break;
@@ -4516,8 +4602,8 @@ document.addEventListener('click', e => {
       const inp = $('#dzLen'), len = Math.round(+(inp && inp.value) || 0);
       if (!(len >= 50)) { toast('Type the side length in mm first, e.g. 4200.'); if (inp) inp.focus(); break; }
       const P = d.drawPts; if (!P.length) P.push([0, 0]);
-      const last = P[P.length - 1], v = {r: [1, 0], l: [-1, 0], d: [0, 1], u: [0, -1]}[b.dataset.dir];
-      drawAdd(d, [last[0] + v[0] * len, last[1] + v[1] * len]); const ni = $('#dzLen'); if (ni) ni.focus(); break;
+      const last = P[P.length - 1], s = Math.SQRT1_2, v = {r: [1, 0], l: [-1, 0], d: [0, 1], u: [0, -1], ur: [s, -s], ul: [-s, -s], dr: [s, s], dl: [-s, s]}[b.dataset.dir];
+      drawAdd(d, [Math.round(last[0] + v[0] * len), Math.round(last[1] + v[1] * len)]); const ni = $('#dzLen'); if (ni) ni.focus(); break;
     }
     case 'dzOpen': designId = b.dataset.dz; dzSel = -1; view = 'design'; closeModal(); render(); window.scrollTo(0, 0); break;
     case 'dzBack': view = 'designs'; render(); window.scrollTo(0, 0); break;
@@ -4839,7 +4925,10 @@ document.addEventListener('pointermove', e => {
   const d = curDesign(), svg = $('#dzSvg'); if (!d || !svg) return;
   e.preventDefault();
   const p = svgPoint(svg, e), snap50 = n => Math.round(n / 50) * 50;
-  const nx = snap50(p.x), ny = snap50(p.y), cur = d.pts[dzDrag.i];
+  let nx = snap50(p.x), ny = snap50(p.y); const cur = d.pts[dzDrag.i];
+  // line up with the other corners: within 120mm of another corner's line, it jumps onto it so sides stay square
+  let bx = 121, by = 121; d.pts.forEach((q, j) => { if (j === dzDrag.i) return; const ex = Math.abs(q[0] - p.x), ey = Math.abs(q[1] - p.y); if (ex < bx) { bx = ex; nx = q[0]; } if (ey < by) { by = ey; ny = q[1]; } });
+  if (bx > 120) nx = snap50(p.x); if (by > 120) ny = snap50(p.y);
   if (cur[0] === nx && cur[1] === ny) return;
   d.pts[dzDrag.i] = [nx, ny]; dzDrag.moved = true; d.tpl.kind = 'custom';
   if (!dzDrag.raf) dzDrag.raf = requestAnimationFrame(() => { if (dzDrag) dzDrag.raf = 0; dzRefresh(); });
@@ -4853,6 +4942,16 @@ document.addEventListener('pointerup', () => {
   renderMain();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && modalOpen()) closeModal(); });
+document.addEventListener('keydown', e => { // Ctrl+Z / Ctrl+Y (Cmd on a Mac) undo and redo design changes, except while typing in a box
+  if (view === 'design' && e.target && e.target.id === 'dzLen' && /^Arrow/.test(e.key)) { // type a length, press an arrow key: that side goes in
+    e.preventDefault(); const b = $('[data-act="dzDrawDir"][data-dir="' + {ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r'}[e.key] + '"]'); if (b) b.click(); return;
+  }
+  if (view !== 'design' || modalOpen() || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const t = e.target; if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !/^(checkbox|radio)$/.test(t.type)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); histGo(-1); }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); histGo(1); }
+});
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (!modalOpen()) render(); scheduleSync(0); } });
 window.addEventListener('online', () => scheduleSync(0));
 setInterval(() => { if (!document.hidden) scheduleSync(0); }, 45000);
