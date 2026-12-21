@@ -1132,14 +1132,21 @@ function packPieces(pieces, stock, lap){
 }
 // the same packing, keeping which piece comes out of which length. A piece is a number or {len, label}.
 // Longest pieces first, each from the tightest offcut that fits (offcuts under 300 are scrap), else a new length.
-function cutPlan(pieces, stock, lap){
+function cutPlan(pieces, stock, lap, even){
   stock = stock.slice().sort((a, b) => a - b);
   const max = stock[stock.length - 1], list = [], boards = [];
   pieces.forEach(pc => {
     const lab = pc && typeof pc === 'object' ? pc.label : ''; let p = Math.round(pc && typeof pc === 'object' ? pc.len : pc), join = 0;
-    if (p > max) { // too long for one length: split into even pieces, each join overlapping by lap
+    if (p > max && even) { // too long for one length, split evenly (sometimes cheaper: two 4.2s for an 8m run)
       const n = Math.ceil((p - (lap || 0)) / (max - (lap || 0))), each = Math.ceil((p + (n - 1) * (lap || 0)) / n);
       for (let i = 0; i < n; i++) list.push({len: each, label: lab, join: lap ? 2 : 1});
+    } else if (p > max) { // too long for one length: full lengths, then the short piece left over, which can come out of an offcut
+      // (a 6m run from 5.4m boards is 5.4m + 0.6m, not two 3m pieces that each need a new board). Joins overlap by lap.
+      const lp = lap || 0, parts = []; let rest = p;
+      while (rest > max) { parts.push(max); rest -= max - lp; }
+      if (rest < 600 && parts.length) { const k = 600 - rest; parts[parts.length - 1] -= k; rest += k; } // no stubs under 600 at a join
+      parts.push(rest);
+      parts.forEach(x => list.push({len: Math.ceil(x), label: lab, join: lap ? 2 : 1}));
     } else if (p > 20) list.push({len: p, label: lab, join: join});
   });
   list.sort((a, b) => b.len - a.len).forEach(pc => {
@@ -1333,7 +1340,9 @@ function dzCalc(d){
   const add = (grp, k, name, qty, each, unit) => { if (qty > 0) L.push({grp: grp, k: k, name: name, qty: qty, each: each, unit: unit || '', cost: qty * each}); };
   const addPieces = (grp, k, pieces, lap, role) => {
     const p = prod(k), lens = Object.keys(p.lengths).map(Number);
-    const plan = cutPlan(pieces, lens.map(x => Math.round(x * 1000)), lap), out = {};
+    // work it out both ways (full lengths plus offcuts, or even splits) and buy whichever costs less
+    const costOf = pl => pl.reduce((s, b) => s + priceOf(k, (b.L / 1000).toFixed(1)), 0), stk = lens.map(x => Math.round(x * 1000));
+    const pA = cutPlan(pieces, stk, lap), pB = cutPlan(pieces, stk, lap, true), plan = costOf(pB) < costOf(pA) ? pB : pA, out = {};
     plan.forEach(b => { out[b.L] = (out[b.L] || 0) + 1; });
     if (grp === 'Frame' && plan.length) cuts.push({role: role || p.name, name: p.name, boards: plan});
     Object.keys(out).sort((a, b) => a - b).forEach(mmL => { const len = (+mmL / 1000).toFixed(1); add(grp, k, (role ? role + ': ' : '') + p.name + ', ' + len + 'm', out[mmL], priceOf(k, len), 'lengths'); });
@@ -1356,7 +1365,7 @@ function dzCalc(d){
   if (fRows) exposed.forEach(e => { for (let i = 0; i < fRows; i++) edgePieces.push(e.len); });
   const fieldLm = fieldPieces.reduce((s, p) => s + p, 0) / 1000, edgeLm = edgePieces.reduce((s, p) => s + p, 0) / 1000, boardLm = fieldLm + edgeLm;
   const sq = !bp.timber; // composites have a square edge version
-  const boardsFor = pcs => (packPieces(pcs, [bp.len * 1000], 0)[Math.round(bp.len * 1000)] || 0);
+  const boardsFor = pcs => Math.min(cutPlan(pcs, [bp.len * 1000], 0).length, cutPlan(pcs, [bp.len * 1000], 0, true).length); // fewest boards, offcuts reused
   if (byLm) add('Decking', d.board, bp.name, Math.ceil(boardLm * (1 + R.wasteLm / 100)), priceOf(d.board), 'lm');
   else if (!sq) add('Decking', d.board, bp.name, Math.ceil(boardsFor(fieldPieces.concat(edgePieces)) * (1 + R.waste / 100)), priceOf(d.board), 'boards');
   else {
@@ -1418,7 +1427,8 @@ function dzCalc(d){
       cdScrews += foot.length * 8;
     } else if (clear <= 500) {
       const sizes = Object.keys(prod('stirrupL').sizes).map(Number).sort((a, b) => a - b);
-      const s = sizes.find(z => z >= Math.max(0, clear) + 100) || sizes[sizes.length - 1];
+      const need = Math.max(0, clear) + 100, fit = sizes.filter(z => z >= need).slice(0, 2); // the cheaper of the two sizes that fit (the shop has 200mm under 150mm)
+      const s = fit.length ? fit.reduce((a, z) => priceOf('stirrupL', z) < priceOf('stirrupL', a) ? z : a) : sizes[sizes.length - 1];
       stirrup = s + 'mm L stirrups';
       add('Footings', 'stirrupL', prod('stirrupL').name + ', ' + s + 'mm leg', foot.length, priceOf('stirrupL', s), 'each');
     } else {
