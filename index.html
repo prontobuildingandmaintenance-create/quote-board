@@ -879,7 +879,7 @@ function renderJobs(){
     tile(open.filter(l => !l.job.materials).length, 'Materials to order') +
     tile(open.filter(l => !l.job.startDate).length, 'No start date yet') +
   '</div>';
-  if (!list.length) return h + '<p class="empty">No booked jobs yet. When you mark a quote Won it lands here.</p>';
+  if (!list.length) return h + '<p class="empty">No booked jobs yet. When you mark a quote Won it lands here.</p>' + profitsHtml();
   h += '<div class="tablewrap"><table><thead><tr><th>Client</th><th>Suburb</th><th>Value</th><th>Invoiced</th><th>Paid</th><th>Owing</th><th>Won</th><th class="c">Deposit</th><th class="c">Drawings</th><th class="c">Materials ordered</th><th>Start date</th><th class="c">Finished</th></tr></thead><tbody>' +
     list.map(l =>
       '<tr><td><span class="name" data-act="open" data-id="' + l.id + '">' + esc(l.name) + '</span></td><td>' + esc(l.suburb) + '</td><td>' + money(l.quoteAmount) + '</td>' + invoiceCells(l) + '<td>' + nice(l.wonDate) + '</td>' +
@@ -887,7 +887,7 @@ function renderJobs(){
       '<td><input type="date" data-jobdate="1" data-id="' + l.id + '" value="' + esc(l.job.startDate) + '" aria-label="Start date"></td>' +
       '<td class="c"><input type="checkbox" data-job="done" data-id="' + l.id + '"' + (l.job.done ? ' checked' : '') + ' aria-label="Job finished"></td></tr>'
     ).join('') + '</tbody></table></div>';
-  return h;
+  return h + profitsHtml();
 }
 
 /* All leads */
@@ -4253,6 +4253,7 @@ function detailModal(l){
   if (l.stage === 'quoted') { b.push(['followed','Followed up today']); b.push(['snooze','Push back']); b.push(['won','Won']); b.push(['lost','Lost']); }
   if (l.stage !== 'lost') b.push(['design','Design a deck'], ['redeck','Re-deck'], ['resto','Deck restoration']);
   if (l.stage === 'won' && !l.job.done) b.push(['cal','Put on the calendar']);
+  if (l.stage === 'won') b.push(['cost', l.cost ? 'Job costing (' + pct(costCalc(l.cost).margin) + ')' : 'Job costing']);
   const dzs = state.designs.filter(x => x.leadId === l.id && !x.parentId);
   const dzBits = !dzs.length ? '' : '<h3>Deck designs</h3><ul class="history">' + dzs.map(x => '<li><span>' + nice(x.updated) + '</span><button type="button" class="linkbtn" data-act="dzOpen" data-dz="' + x.id + '">' + esc(x.name) + '</button> ' + (x.drawing ? 'shape not drawn yet' : cash(dzCalcAll(x).total)) + '</li>').join('') + '</ul>';
   if (l.stage === 'won' || l.stage === 'lost') b.push(['reopen','Reopen as quoted']);
@@ -4315,8 +4316,122 @@ function detailAction(a, l){
   if (a === 'design') return dzNew(l.id);
   if (a === 'resto') return dzNew(l.id, 'resto');
   if (a === 'redeck') return dzNew(l.id, 'redeck');
+  if (a === 'cost') return costModal(l);
   if (a === 'cal') return calModal({leadId: l.id, date: l.job.startDate && l.job.startDate >= today() ? l.job.startDate : today()});
   render();
+}
+
+/* ---------- job costing: what a finished job really made ----------
+   l.cost holds the actuals: sold for (+ GST), deck size and type, materials (inc or ex GST), crew hours and other costs.
+   Employees cost their hourly rate plus super and workers comp; your own hours are counted but not costed, so the
+   profit is what's left to pay you and the overheads. Settings live in state.settings.costing. */
+const COST_DEF = {empRate: 42, superPct: 12, compPct: 11, overheadPct: 4.5, ownerRate: 80, target: 30};
+function costSet(){ return Object.assign({}, COST_DEF, state.settings.costing || {}); }
+function jobDesign(l){
+  const dz = state.designs.filter(x => x.leadId === l.id && !x.parentId && !x.drawing).sort((a, b) => (b.updated || '').localeCompare(a.updated || ''))[0];
+  if (!dz) return null;
+  try {
+    const g = dzCalcAll(dz), r = levelRoot(dz), p = PRODUCTS[r.board] || {}, sys = frameSys(dz);
+    return {area: Math.round((g.area || 0) * 10) / 10, matEx: Math.round(g.matEx || 0), type: (p.name || '').replace(/,.*$/, '').replace(/ \d.*$/, '') + ' on ' + (FRAME_SYS.find(s => s[0] === sys) || ['', 'pine'])[1],
+      kind: (p.timber ? 'Timber' : 'Composite') + ', ' + (sys === 'alu' ? 'aluminium frame' : 'pine frame'), resto: r.kind && r.kind !== 'build'};
+  } catch (e) { return null; }
+}
+function costBlank(l){
+  const j = jobDesign(l) || {};
+  return {sold: +l.quoteAmount || Math.round((+l.invoiced || 0) / 1.1) || 0, m2: j.area || 0, type: j.type || '', kind: j.kind || '', estMat: j.matEx || 0,
+    matAmt: 0, matGst: 'inc', otherAmt: 0, otherGst: 'inc', notes: '',
+    crew: [{who: 'me', n: 1, days: 0, hrs: 8, rate: 0}, {who: 'emp', n: 0, days: 0, hrs: 8, rate: costSet().empRate}, {who: 'sub', n: 0, days: 0, hrs: 8, rate: 0}]};
+}
+function costCalc(c){
+  const S = costSet(), ex = (v, gst) => (+v || 0) / (gst === 'ex' ? 1 : 1.1), sold = +c.sold || 0;
+  let empH = 0, empCost = 0, subH = 0, subCost = 0, meH = 0;
+  (c.crew || []).forEach(r => { const h = (+r.n || 0) * (+r.days || 0) * (+r.hrs || 0);
+    if (r.who === 'me') meH += h;
+    else if (r.who === 'emp') { empH += h; empCost += h * (+r.rate || 0) * (1 + (S.superPct + S.compPct) / 100); }
+    else { subH += h; subCost += h * (+r.rate || 0); } });
+  const mat = ex(c.matAmt, c.matGst), other = ex(c.otherAmt, c.otherGst), labour = empCost + subCost, gp = sold - mat - labour - other;
+  const over = sold * S.overheadPct / 100, net = gp - over, hours = meH + empH + subH;
+  return {sold: sold, mat: mat, other: other, empCost: empCost, subCost: subCost, labour: labour, gp: gp, margin: sold ? gp / sold * 100 : 0,
+    over: over, net: net, meH: meH, hours: hours, perMeHr: meH ? net / meH : 0, afterMe: net - meH * S.ownerRate, afterMePct: sold ? (net - meH * S.ownerRate) / sold * 100 : 0,
+    hrsM2: c.m2 ? hours / c.m2 : 0, soldM2: c.m2 ? sold / c.m2 : 0, matDiff: c.estMat ? mat - c.estMat : 0, matPct: sold ? mat / sold * 100 : 0};
+}
+const pct = n => (Math.round(n * 10) / 10) + '%';
+function costModal(l){
+  const c = Object.assign(costBlank(l), l.cost || {}), S = costSet();
+  if (!Array.isArray(c.crew) || !c.crew.length) c.crew = costBlank(l).crew;
+  const WHO = {me: 'You', emp: 'Employees', sub: 'Subbies'};
+  const gstSel = (n, v) => '<select name="' + n + '"><option value="inc"' + (v !== 'ex' ? ' selected' : '') + '>inc GST</option><option value="ex"' + (v === 'ex' ? ' selected' : '') + '>+ GST</option></select>';
+  openModal(head('Job costing: ' + esc(l.name)) +
+    '<p class="sub">What this job really cost, so you can see what it made. Your own hours are counted but not costed: the profit is what\'s left to pay you and the overheads.</p>' +
+    '<form id="costForm"><div class="grid2">' +
+      '<label>Sold for + GST ($)<input name="sold" type="number" min="0" step="1" value="' + (c.sold || '') + '"></label>' +
+      '<label>Deck size (m²)<input name="m2" type="number" min="0" step="0.1" value="' + (c.m2 || '') + '"></label>' +
+      '<label>Type of job<input name="type" value="' + esc(c.type) + '" placeholder="e.g. Trex on ClickDeck"></label>' +
+      '<label>Group<input name="kind" value="' + esc(c.kind) + '" placeholder="e.g. Composite, aluminium frame" list="costKinds"></label>' +
+      '<label>Materials, delivered ($)<span style="display:flex;gap:6px"><input name="matAmt" type="number" min="0" step="0.01" value="' + (c.matAmt || '') + '">' + gstSel('matGst', c.matGst) + '</span></label>' +
+      '<label>Other costs: skip, hire, freight ($)<span style="display:flex;gap:6px"><input name="otherAmt" type="number" min="0" step="0.01" value="' + (c.otherAmt || '') + '">' + gstSel('otherGst', c.otherGst) + '</span></label>' +
+    '</div><datalist id="costKinds">' + ['Timber, pine frame', 'Composite, pine frame', 'Timber, aluminium frame', 'Composite, aluminium frame', 'Re-deck', 'Restoration'].map(k => '<option value="' + k + '">').join('') + '</datalist>' +
+    '<h3>Crew</h3><div class="tablewrap"><table><thead><tr><th></th><th>People</th><th>Days</th><th>Hours a day</th><th>$ per hour' + '</th></tr></thead><tbody>' +
+      c.crew.map((r, i) => '<tr><td>' + WHO[r.who] + '</td>' + ['n', 'days', 'hrs'].map(k => '<td><input name="c' + i + k + '" type="number" min="0" step="0.5" value="' + (+r[k] || '') + '" style="width:70px"></td>').join('') +
+        '<td>' + (r.who === 'me' ? '<span class="meta">not costed</span>' : '<input name="c' + i + 'rate" type="number" min="0" step="0.01" value="' + (+r.rate || '') + '" style="width:80px">' + (r.who === 'emp' ? ' <span class="meta">+ super, comp</span>' : ' <span class="meta">+ GST</span>')) + '</td></tr>').join('') +
+    '</tbody></table></div>' +
+    '<label>Notes: what went well, what cost more<textarea name="notes" rows="2">' + esc(c.notes) + '</textarea></label>' +
+    '<div id="costOut"></div>' +
+    '<div class="foot"><span class="meta">Employees: + ' + S.superPct + '% super, + ' + S.compPct + '% workers comp. Overheads ' + S.overheadPct + '% of sales. Change these under Job profits on Booked jobs.</span><span class="spacer"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Save</button></div></form>', root => {
+    const f = root.querySelector('#costForm');
+    const read = () => { const v = n => f.elements[n].value;
+      const o = {sold: +v('sold') || 0, m2: +v('m2') || 0, type: v('type').trim(), kind: v('kind').trim(), estMat: c.estMat || 0, matAmt: +v('matAmt') || 0, matGst: v('matGst'), otherAmt: +v('otherAmt') || 0, otherGst: v('otherGst'), notes: v('notes').trim(),
+        crew: c.crew.map((r, i) => ({who: r.who, n: +v('c' + i + 'n') || 0, days: +v('c' + i + 'days') || 0, hrs: +v('c' + i + 'hrs') || 0, rate: r.who === 'me' ? 0 : (+v('c' + i + 'rate') || 0)}))};
+      return o; };
+    const show = () => { const o = read(), k = costCalc(o), bad = k.margin < S.target;
+      root.querySelector('#costOut').innerHTML = '<h3>What it made</h3><div class="tablewrap"><table><tbody>' +
+        [['Sold for', cash(Math.round(k.sold)) + ' + GST' + (o.m2 ? ' (' + cash(Math.round(k.soldM2)) + '/m²)' : '')],
+         ['Materials', '−' + cash(Math.round(k.mat)) + ' (' + pct(k.matPct) + ' of the price)' + (o.estMat && o.matAmt ? ', quote expected ' + cash(o.estMat) + (Math.abs(k.matDiff) > 50 ? ', <b>' + (k.matDiff > 0 ? cash(Math.round(k.matDiff)) + ' over' : cash(Math.round(-k.matDiff)) + ' under') + '</b>' : '') : '')],
+         ['Employees', k.empCost ? '−' + cash(Math.round(k.empCost)) : '-'], ['Subbies', k.subCost ? '−' + cash(Math.round(k.subCost)) : '-'], ['Other costs', k.other ? '−' + cash(Math.round(k.other)) : '-'],
+         ['<b>Gross profit</b>', '<b>' + cash(Math.round(k.gp)) + ', ' + pct(k.margin) + '</b> ' + (bad ? '<span class="tag red">under your ' + S.target + '% target</span>' : '<span class="tag green">on target</span>')],
+         ['After overheads (' + S.overheadPct + '%)', cash(Math.round(k.net)) + (k.meH ? ', ' + cash(Math.round(k.perMeHr)) + ' for each of your ' + k.meH + ' hours' : '')],
+         ['After paying you ' + cash(S.ownerRate) + '/hr', cash(Math.round(k.afterMe)) + ', ' + pct(k.afterMePct)],
+         ['Hours', k.hours + ' person-hours' + (o.m2 ? ', ' + (Math.round(k.hrsM2 * 100) / 100) + ' per m²' : '')]
+        ].map(r => '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>').join('') + '</tbody></table></div>'; };
+    f.addEventListener('input', show); f.addEventListener('change', show); show();
+    f.addEventListener('submit', e => { e.preventDefault(); snap(); const o = read(); o.updated = today(); const first1 = !l.cost; l.cost = o;
+      const k = costCalc(o); logIt(l, 'Job costed: ' + cash(Math.round(k.gp)) + ' gross profit, ' + pct(k.margin), false);
+      if (first1) state.tasks.forEach(t => { if (t.leadId === l.id && /^Back-cost /.test(t.text) && !t.done) { t.done = true; t.doneDate = today(); } });
+      closeModal(); commit('Costed. ' + first(l) + '\'s job made ' + cash(Math.round(k.gp)) + ', ' + pct(k.margin) + '.'); });
+  });
+}
+/* every costed job side by side, the averages per group, and what stands out */
+function profitsHtml(){
+  const S = costSet(), J = state.leads.filter(l => l.stage === 'won' && l.cost && +l.cost.sold).map(l => ({l: l, c: l.cost, k: costCalc(l.cost)}))
+    .sort((a, b) => ((b.c.updated || '') + b.l.wonDate).localeCompare((a.c.updated || '') + a.l.wonDate));
+  const todo = state.leads.filter(l => l.stage === 'won' && l.job.done && !l.cost);
+  let h = '<section class="section" id="profits"><h2>Job profits <span class="count">' + J.length + '</span></h2>' +
+    '<p class="sub">Every finished job you\'ve costed. Open a job and press <b>Job costing</b> to add one.' + (todo.length ? ' Still to cost: ' + todo.map(l => '<button type="button" class="linkbtn" data-act="cost" data-id="' + l.id + '">' + esc(l.name) + '</button>').join(', ') + '.' : '') + '</p>';
+  if (J.length) {
+    const tot = f => J.reduce((s, x) => s + f(x), 0), sold = tot(x => x.k.sold), gp = tot(x => x.k.gp), meH = tot(x => x.k.meH), net = tot(x => x.k.net);
+    const hrsM2 = J.filter(x => x.c.m2).length ? tot(x => x.c.m2 ? x.k.hours : 0) / tot(x => x.c.m2 || 0) : 0;
+    h += '<div class="tiles">' + tile(pct(sold ? gp / sold * 100 : 0), 'Average gross margin', cash(Math.round(gp)) + ' on ' + cash(Math.round(sold)), sold && gp / sold * 100 < S.target) +
+      tile(meH ? cash(Math.round(net / meH)) : '-', 'Per hour of yours', 'after overheads') + tile(hrsM2 ? Math.round(hrsM2 * 100) / 100 : '-', 'Person-hours per m²') +
+      tile(J.filter(x => x.k.margin < S.target).length, 'Under ' + S.target + '% target', '', J.some(x => x.k.margin < S.target)) + '</div>';
+    // groups: what makes the most, per job and per m²
+    const G = {}; J.forEach(x => { const g = x.c.kind || 'Other'; (G[g] = G[g] || []).push(x); });
+    const gRows = Object.keys(G).map(g => { const xs = G[g], s = xs.reduce((a, x) => a + x.k.sold, 0), p = xs.reduce((a, x) => a + x.k.gp, 0), m = xs.reduce((a, x) => a + (+x.c.m2 || 0), 0);
+      return {g: g, n: xs.length, margin: s ? p / s * 100 : 0, gpM2: m ? p / m : 0, gpJob: p / xs.length}; }).sort((a, b) => b.margin - a.margin);
+    if (gRows.length > 1 || J.length > 2) h += '<h3>By type of job, best first</h3><div class="tablewrap"><table><thead><tr><th>Type</th><th>Jobs</th><th>Margin</th><th>Profit per m²</th><th>Profit per job</th></tr></thead><tbody>' +
+      gRows.map(r => '<tr><td>' + esc(r.g) + '</td><td>' + r.n + '</td><td>' + pct(r.margin) + '</td><td>' + (r.gpM2 ? cash(Math.round(r.gpM2)) : '-') + '</td><td>' + cash(Math.round(r.gpJob)) + '</td></tr>').join('') + '</tbody></table></div>';
+    // what stands out on each job
+    const avgH = hrsM2;
+    const flags = x => [x.k.margin < S.target ? '<span class="tag red">margin ' + pct(x.k.margin) + '</span>' : '',
+      x.c.estMat && x.c.matAmt && x.k.matDiff > Math.max(100, x.c.estMat * 0.05) ? '<span class="tag amber">materials ' + cash(Math.round(x.k.matDiff)) + ' over the quote</span>' : '',
+      avgH && x.k.hrsM2 > avgH * 1.25 && J.length > 2 ? '<span class="tag amber">slow: ' + (Math.round(x.k.hrsM2 * 100) / 100) + ' hrs/m²</span>' : ''].filter(Boolean).join(' ');
+    h += '<h3>Each job</h3><div class="tablewrap"><table><thead><tr><th>Client</th><th>Job</th><th>m²</th><th>Sold</th><th>Materials</th><th>Labour</th><th>Gross profit</th><th>Margin</th><th>Hrs/m²</th><th>Your $/hr</th><th></th></tr></thead><tbody>' +
+      J.map(x => '<tr><td><button type="button" class="linkbtn" data-act="cost" data-id="' + x.l.id + '">' + esc(x.l.name) + '</button></td><td>' + esc(x.c.type || x.c.kind || '') + '</td><td>' + (x.c.m2 || '') + '</td><td>' + cash(Math.round(x.k.sold)) + '</td><td>' + cash(Math.round(x.k.mat)) + '</td><td>' + cash(Math.round(x.k.labour)) + '</td><td>' + cash(Math.round(x.k.gp)) + '</td><td>' + pct(x.k.margin) + '</td><td>' + (x.k.hrsM2 ? Math.round(x.k.hrsM2 * 100) / 100 : '') + '</td><td>' + (x.k.meH ? cash(Math.round(x.k.perMeHr)) : '') + '</td><td>' + flags(x) + '</td></tr>').join('') +
+      '</tbody></table></div>';
+  }
+  h += '<details style="margin-top:10px"><summary>Costing settings</summary><div class="grid3" style="margin-top:8px">' +
+    [['empRate', 'Employee pay per hour ($)'], ['superPct', 'Super (%)'], ['compPct', 'Workers comp (% of wages)'], ['overheadPct', 'Overheads (% of sales)'], ['ownerRate', 'Your own pay per hour, for comparison ($)'], ['target', 'Target gross margin (%)']]
+      .map(r => '<label>' + r[1] + '<input type="number" min="0" step="any" data-costset="' + r[0] + '" value="' + S[r[0]] + '"></label>').join('') + '</div></details></section>';
+  return h;
 }
 
 /* ---------- actions ---------- */
@@ -4331,6 +4446,8 @@ function followed(l){
 }
 function jobToggle(l, k, on){
   snap(); l.job[k] = on;
+  if (k === 'done' && on && !l.cost && !state.tasks.some(t => t.leadId === l.id && /^Back-cost /.test(t.text))) // so every finished job gets costed
+    state.tasks.push(normTask({text: 'Back-cost ' + first(l) + '\'s job: materials, hours, other costs (open the job, press Job costing)', date: today(), time: '', kind: 'task', leadId: l.id, created: new Date().toISOString()}));
   logIt(l, (on ? '' : 'Unticked: ') + JOB_LABEL[k], on);
   const allSet = l.stage === 'won' && !l.job.done && !jobGaps(l).length;
   commit(allSet && view === 'today' ? first(l) + ' is all set. It\'s on the Booked jobs tab.' : (on ? JOB_LABEL[k] + ' for ' + first(l) + '.' : 'Unticked.'));
@@ -4858,6 +4975,7 @@ document.addEventListener('click', e => {
     case 'copy': copy(fill(templateFor(l), l)); break;
     case 'quote': quoteModal(l); break;
     case 'pricelink': priceLinkModal(l); break;
+    case 'cost': costModal(l); break;
     case 'visit': visitModal(l); break;
     case 'won': wonModal(l); break;
     case 'lost': lostModal(l); break;
@@ -5106,6 +5224,7 @@ document.addEventListener('change', e => {
     save(); toast('Saved.'); return;
   }
   if (el.dataset.job) { const l = find(el.dataset.id); if (l) jobToggle(l, el.dataset.job, el.checked); return; }
+  if (el.dataset.costset) { const o = costSet(); o[el.dataset.costset] = Math.max(0, +el.value || 0); state.settings.costing = o; save(); render(); return; }
   if (el.dataset.jobdate) {
     const l = find(el.dataset.id); if (!l) return;
     snap(); l.job.startDate = el.value;
