@@ -4684,29 +4684,59 @@ async function pullWebLeads(token){
   if (editing()) return;
   const rows = await sbFetch('/rest/v1/web_leads?select=id,created_at,payload,photos&imported_at=is.null&order=created_at', null, token);
   if (!rows || !rows.length) return;
-  let added = 0, joined = [];
+  let added = 0, joined = [], calcd = [], upd = 0;
   rows.forEach(r => {
     if (webPending.indexOf(r.id) < 0) webPending.push(r.id);
     if (find('web-' + r.id)) return;
     // booked from a price link sent from this board: add it to that lead instead of making a second card
     const into = r.payload && r.payload.ref ? find(String(r.payload.ref)) : null;
+    if (r.payload && r.payload.kind === 'calc') { // they used the price calculator from your link but haven't booked (yet)
+      if (into && (into.webIds || []).indexOf(r.id) < 0) { upd++; if (calcVisit(into, r)) calcd.push(first(into)); }
+      return;
+    }
     if (into) { if ((into.webIds || []).indexOf(r.id) < 0) { joinWebLead(into, r); joined.push(first(into)); } return; }
     state.leads.push(webLead(r)); added++;
   });
-  if (added || joined.length) {
+  if (added || joined.length || upd) {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { console.warn(e); }
     render();
-    toast([added ? added + ' new enquir' + (added === 1 ? 'y' : 'ies') + ' from the website.' : '', joined.length ? joined.join(', ') + ' booked a consultation from your price link.' : ''].filter(Boolean).join(' '));
+    toast([added ? added + ' new enquir' + (added === 1 ? 'y' : 'ies') + ' from the website.' : '', joined.length ? joined.join(', ') + ' booked a consultation from your price link.' : '', calcd.length ? [...new Set(calcd)].join(', ') + ' used the price calculator from your link. It\'s on their card.' : ''].filter(Boolean).join(' '));
   }
 }
 function joinWebLead(l, r){
   const w = webLead(r);
   l.webIds = (l.webIds || []).concat(r.id);
   ['phone', 'email', 'suburb'].forEach(k => { if (!String(l[k] || '').trim() && w[k]) l[k] = w[k]; });
-  l.details = (l.details ? l.details + '\n\n' : '') + 'Booked a consultation on the website, ' + nice(w.enquiryDate) + ':\n' + w.details;
+  l.details = (l.details ? String(l.details).split('\nNot booked yet.').join('') + '\n\n' : '') + 'Booked a consultation on the website, ' + nice(w.enquiryDate) + ':\n' + w.details;
   if (w.notes) l.notes = (l.notes ? l.notes + '\n\n' : '') + 'From the website: ' + w.notes;
   if (w.photos.length) l.photos = (Array.isArray(l.photos) ? l.photos : []).concat(w.photos);
   logIt(l, 'Booked a free consultation from the price link', false, w.enquiryDate);
+}
+/* they opened your price link and priced a deck but haven't booked: put what they priced and typed on their card.
+   The website sends again as they keep going, so each visit keeps one block in "What they want", replaced as it grows,
+   one log line and one follow-up task. Returns true when it's the first word from that visit. */
+function calcVisit(l, r){
+  const p = r.payload || {}, e = p.estimate || {}, f = p.form || {}, list = v => Array.isArray(v) ? v.join(', ') : '';
+  const when = r.created_at ? iso(new Date(r.created_at)) : today(), visit = String(p.visit || r.id);
+  l.webIds = (l.webIds || []).concat(r.id);
+  l.calcVisits = l.calcVisits || {};
+  const prev = l.calcVisits[visit];
+  const looked = (Array.isArray(p.looked) ? p.looked : []).filter(x => x && x.summary !== e.summary).reverse();
+  const block = ['Used your price calculator, ' + nice(when) + ':',
+    e.low ? 'Last priced ' + money(e.low) + ' to ' + money(e.high) + ' + GST: ' + (e.summary || '') + '.' : '',
+    looked.length ? 'Also looked at: ' + looked.map(x => String(x.summary) + ' (' + money(x.low) + ' to ' + money(x.high) + ')').join('; ') + '.' : '',
+    f.project ? 'Project: ' + f.project + '.' : '', f.timing ? 'Wants it built: ' + f.timing + '.' : '',
+    list(f.matters) ? 'Matters most: ' + list(f.matters) + '.' : '', list(f.visit) ? 'Best time for a visit: ' + list(f.visit) + '.' : '',
+    f.samples ? 'Bring board samples.' : '', f.notes ? 'Their notes: ' + f.notes : '', f.heard ? 'Heard about us: ' + f.heard + '.' : '',
+    'Not booked yet.'].filter(Boolean).join('\n');
+  const det = String(l.details || '');
+  l.details = prev && det.indexOf(prev) >= 0 ? det.replace(prev, block) : (det ? det + '\n\n' : '') + block;
+  l.calcVisits[visit] = block;
+  ['phone', 'email', 'suburb'].forEach(k => { if (!String(l[k] || '').trim() && f[k]) l[k] = String(f[k]); });
+  if (prev) return false;
+  logIt(l, 'Used the price calculator from your link' + (e.low ? ': ' + money(e.low) + ' to ' + money(e.high) + ' + GST' : ''), false, when);
+  state.tasks.push(normTask({text: 'Follow up ' + first(l) + ': priced a deck on your calculator' + (e.low ? ' (' + money(e.low) + ' to ' + money(e.high) + ' + GST)' : '') + ' but hasn\'t booked', date: today(), time: '', kind: 'task', leadId: l.id, created: new Date().toISOString()}));
+  return true;
 }
 /* the website's price calculator, for a new enquiry: every board priced side by side, and a booking from it joins this lead */
 const PRICE_PAGE = QUOTE_PAGE.replace(/quote\.html$/, '');
@@ -4716,12 +4746,12 @@ function priceLinkModal(l){
   const msg = 'Hi ' + first(l) + ', thanks for getting in touch with ' + biz + '. Here\'s our deck price calculator. Pop in your rough size and it shows a price for every decking board side by side: ' + link +
     '\n\nWhen you\'ve had a look, you can book a free onsite consultation on the same page. We\'ll come out, measure up and bring board samples.';
   openModal(head('Text a price link') +
-    '<p class="sub">' + esc(first(l)) + ' gets a link to the price calculator on your website. If they book from it, the booking is added to this card instead of making a new one.</p>' +
+    '<p class="sub">' + esc(first(l)) + ' gets a link to the price calculator on your website. What they price and type is added to this card, even if they don\'t book, and you get an email. If they book from it, the booking is added here too instead of making a new card.</p>' +
     (l.phone ? '' : '<p class="warnline">No phone number on this lead, so use Email it or Copy link.</p>') +
     '<label>Message<textarea id="plMsg" rows="7">' + esc(msg) + '</textarea></label>' +
     '<div class="actions" style="flex-wrap:wrap">' + (l.phone ? '<a class="btn primary" id="plSms" href="#">Text it</a>' : '') +
       (l.email ? '<a class="btn" id="plMail" href="#">Email it</a>' : '') + '<button type="button" class="btn" id="plCopy">Copy link</button>' +
-      '<a class="btn" href="' + esc(link) + '" target="_blank" rel="noopener">See what they see</a></div>' +
+      '<a class="btn" href="' + esc(link + '&preview=1') + '" target="_blank" rel="noopener">See what they see</a></div>' +
     '<div class="foot"><span class="spacer"></span><button type="button" class="btn" data-act="close">Close</button></div>', root => {
     const text = () => root.querySelector('#plMsg').value;
     const sent = how => { snap(); logIt(l, 'Price calculator link sent (' + how + ')', true); save(); };
