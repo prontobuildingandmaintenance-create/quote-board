@@ -982,6 +982,21 @@ const PRODUCTS = {
   'pine140x45': {cat:'frame', name:'H3 pine MGP10 140 x 45', lengths:{4.8:61.99, 6.0:76.99}},
   'pine190x45': {cat:'frame', name:'H3 pine MGP10 190 x 45', lengths:{4.8:82.99, 6.0:103.99}},
   postH4:       {cat:'frame', name:'H4 pine post 90 x 90', lengths:{2.4:66.99, 3.0:83.99, 3.6:99.99}},
+  // H4 framing: Decking Perth sells one size, pre-primed, in 5.4m lengths
+  h4x88:        {cat:'frame', name:'H4 pine eXtreme joist MGP10 88 x 44, pre-primed', lengths:{5.4:81.09}},
+  // ClickDeck aluminium framing (ships from the east coast: freight to WA is extra)
+  cd55:         {cat:'frame', name:'ClickDeck aluminium profile 55 x 55', lengths:{3.6:86.99, 4.8:114.99, 6.0:143.99}},
+  cd110:        {cat:'frame', name:'ClickDeck aluminium profile 110 x 50', lengths:{3.6:126.99, 4.8:168.99, 6.0:210.99}},
+  cdPost:       {cat:'frame', name:'ClickDeck aluminium post 100 x 100', lengths:{6.0:340.99}},
+  cdPed:        {cat:'fix', name:'ClickDeck adjustable pedestal with joist connector, up to', sizes:{25:15.29, 35:11.79, 47:12.99, 70:14.09, 109:15.29, 190:16.49}},
+  cdPedExt:     {cat:'fix', name:'ClickDeck pedestal extension, adds 80mm', price:10.59, unit:'each'},
+  cdPostBase:   {cat:'fix', name:'ClickDeck post base bracket 100 x 100', price:18.99, unit:'each'},
+  cdPostTop:    {cat:'fix', name:'ClickDeck post top bracket 100 x 100', price:18.99, unit:'each'},
+  cdClip:       {cat:'fix', name:'ClickDeck hold down clips, pack of 25', price:83.39, unit:'pack', pack:25},
+  cdCorner:     {cat:'fix', name:'ClickDeck corner brackets, pack of 2', price:11.79, unit:'pack', pack:2},
+  cdJoiner:     {cat:'fix', name:'ClickDeck joiners for 55 and 110 profiles, pack of 6', price:41.69, unit:'pack', pack:6},
+  cdHex:        {cat:'fix', name:'ClickDeck 20mm hex screws, pack of 250', price:71.49, unit:'pack', pack:250},
+  cdAlufix:     {cat:'fix', name:'ClickDeck Alufix screws, timber boards to aluminium, pack of 250', price:106.99, unit:'pack', pack:250},
   // footings and fixings
   stirrupL:     {cat:'fix', name:'Galv L stirrup 90 x 90', sizes:{100:8.19, 150:11.69, 200:8.89, 300:10.89, 450:12.59, 600:13.59}},
   concrete:     {cat:'fix', name:'Concrete dry-mix 20kg bag', price:7.99, unit:'bag'},
@@ -1005,7 +1020,18 @@ const PRODUCTS = {
 const RESTO_OILS = [['oil10','Intergrain Ultradeck'],['cutekCD50','Cutek Extreme CD50'],['equisolE365','Equisol Pro E365']];
 const FASCIAS = [['none','No fascia'],['edge','Square edge boards to match the decking'],['fasciaMerbau188','Merbau fascia 188 x 30'],['fasciaPine188','Primed pine fascia 188 x 30'],['fasciaEva150','Eva-Last fascia 150 x 12']];
 // Hyne T3 Green+ MGP10 deck joist table, maximum span in mm at 450 centres: [single span, continuous span]
-const JOIST_SPANS = {'90x35':[900,1500], '90x45':[1400,1800], '140x45':[2600,3000], '190x45':[3600,4100]};
+const JOIST_SPANS = {'90x35':[900,1500], '90x45':[1400,1800], '140x45':[2600,3000], '190x45':[3600,4100],
+  '88x44':[1350,1750],  // H4 eXtreme joist, MGP10: the 90 x 45 spans less 3% for the slightly smaller section
+  '55x55':[1050,1200]}; // ClickDeck 55 profile joist at 450 centres, residential 2.5kPa span table (ALU261223)
+// the three frameworks to quote on
+const FRAME_SYS = [['h3', 'H3 pine'], ['h4', 'H4 pine'], ['alu', 'ClickDeck aluminium']];
+const FRAME_INFO = {
+  h3: {mat: 'H3 MGP10', word: 'H3 treated pine', col: ['#c9a15f', '#d8b878', '#d1af6e'], w: 45},
+  h4: {mat: 'H4 MGP10', word: 'H4 treated pine', col: ['#b79a62', '#c6ab76', '#bfa36d'], w: 44},
+  alu: {mat: 'ClickDeck aluminium', word: 'ClickDeck aluminium', col: ['#8d949b', '#a7aeb5', '#9ba2a9'], w: 55}};
+function frameSys(d){ const r = levelRoot(d) || d; return FRAME_INFO[r.sys] ? r.sys : 'h3'; }
+// ClickDeck pedestal ranges (Decking Perth sells up to 95-190mm, plus 80mm stackable extensions); posts above 2 extensions
+const CD_PED_RANGE = {25: '10-25', 35: '24-35', 47: '33-47', 70: '45-70', 109: '67-109', 190: '95-190'}, CD_PED_MAX = 350;
 const DEFAULT_RULES = {joistSpacing:400, joistSize:'90x45', bearerSize:'90x45', postSpacing:1200, bearerInset:150, waste:5, wasteLm:10, concreteBags:2, rise:175, going:290, oilCover:12, coats:2, cleanCover:80, screwsM2:30, bearerPly:2, breakEvery:5400, wallFix:850, maxOverhang:450, balPost:1500};
 const DEFAULT_RATES = {markup:0, smallUnder:20, buildM2Small:200, buildM2:180, frameLm:0, fasciaLm:0, stepLm:180, balustradeLm:380, redeckM2:90, redeckDemoM2:20, demoM2:45, skipBin:450, oilM2:25,
   washM2:8, sandM2:30, sandHeavyM2:42, consumM2:4, punchM2:6, rescrewM2:25, boardLm:30, stepResto:50, railLm:25, costHour:79};
@@ -1222,16 +1248,25 @@ function dzCalc(d){
   const runs = []; rows.forEach(r => r.segs.forEach(s => runs.push(s[1] - s[0])));
   const longest = runs.length ? Math.max(...runs) : 0;
   if (!byLm && bp.len && longest > bp.len * 1000 + 1) warn.push('The longest board run is ' + (longest / 1000).toFixed(2) + 'm but the boards are ' + bp.len + 'm. Add a breaker board, or slide the one you have.');
-  // joists run across the boards
-  const jSize = d.joist || R.joistSize, bSize = d.bearer || R.bearerSize;
+  // the framework: H3 pine, H4 pine or ClickDeck aluminium. Sizes are 'depth x width' so the drawings can read the depth from them.
+  const sys = frameSys(d), alu = sys === 'alu', SY = FRAME_INFO[sys];
+  let jSize = d.joist || R.joistSize, bSize = d.bearer || R.bearerSize, jKey = 'pine' + jSize, bKey = 'pine' + bSize, postGap = R.postSpacing, aluPosts = false;
+  if (sys === 'h4') { jSize = bSize = '88x44'; jKey = bKey = 'h4x88'; }
+  if (alu) { // ClickDeck span table, residential 2.5kPa: 55 joists on 55 bearers on pedestals, or on 110 bearers on posts when too high for pedestals
+    jSize = '55x55'; jKey = 'cd55';
+    const ped = (+d.height || 0) - bp.t - 110;
+    aluPosts = ped > CD_PED_MAX;
+    bSize = aluPosts ? '110x50' : '55x55'; bKey = aluPosts ? 'cd110' : 'cd55'; postGap = aluPosts ? 2050 : 1100;
+  }
   const jDepth = +jSize.split('x')[0], bDepth = +bSize.split('x')[0];
-  const nJ = Math.max(1, Math.ceil(bb.w / R.joistSpacing)), jGap = bb.w / nJ, joists = [];
+  // joists run across the boards
+  const nJ = Math.max(1, Math.ceil(bb.w / (alu ? Math.min(R.joistSpacing, 450) : R.joistSpacing))), jGap = bb.w / nJ, joists = [];
   for (let i = 1; i < nJ; i++) { const c = bb.x0 + i * jGap; const segs = cutAt(P, false, c); if (segs.length) joists.push({c: c, segs: segs}); }
   // a joist under each side of every breaker board, so the field board ends and the breaker both land on timber
   breakers.forEach(b => [b.x - gap / 2, b.x + bw + gap / 2].forEach(c => { const segs = cutAt(P, false, c); if (segs.length) joists.push({c: c, segs: segs, brk: 1}); }));
   // bearers run with the boards, under every edge the joists end on, close enough together for the joist span table.
   // A side against the house can take a wall plate (mungoed to the wall) instead of a bearer on footings.
-  const span = JOIST_SPANS[jSize] || JOIST_SPANS['90x45'], inset = R.bearerInset, wallOn = d.wallPlate !== false, cands = [];
+  const span = JOIST_SPANS[jSize] || JOIST_SPANS['90x45'], inset = R.bearerInset, wallOn = d.wallPlate !== false && !alu, cands = [];
   edges.concat(HE).forEach(e => { if (Math.abs(e.a[1] - e.b[1]) < 1 && e.len > 1) {
     const mx = (e.a[0] + e.b[0]) / 2, y = e.a[1], inward = inside(P, mx, y + 1);
     if (wallOn && e.house) cands.push({y: y + (inward ? 23 : -23), wall: 1});
@@ -1253,7 +1288,7 @@ function dzCalc(d){
   }
   lines.sort((a, b) => a.y - b.y);
   // span check: joists between supports, and how far they hang past the outside ones
-  const maxOver = +R.maxOverhang || 450, spanIssues = [];
+  const maxOver = alu ? 300 : +R.maxOverhang || 450, spanIssues = []; // ClickDeck 55 joist: 300mm cantilever
   lines.forEach((c, i) => { if (i && c.y - lines[i - 1].y > span[1] + 1) spanIssues.push('The gap between supports ' + i + ' and ' + (i + 1) + ' is ' + mm(c.y - lines[i - 1].y) + 'mm, over the ' + mm(span[1]) + 'mm the ' + jSize + ' joists can span.'); });
   if (lines.length) {
     const o1 = lines[0].y - bb.y0, o2 = bb.y1 - lines[lines.length - 1].y;
@@ -1276,7 +1311,7 @@ function dzCalc(d){
     if (!segs.length) return;
     const b = {c: y, segs: segs, posts: []};
     segs.forEach(s => {
-      const len = s[1] - s[0], k = Math.max(2, Math.ceil(len / R.postSpacing) + 1);
+      const len = s[1] - s[0], k = Math.max(2, Math.ceil(len / postGap) + 1);
       for (let i = 0; i < k; i++) { const x = s[0] + len * i / (k - 1); foot.push([x, y]); b.posts.push(x); }
       b.each = len / (k - 1);
     });
@@ -1284,10 +1319,12 @@ function dzCalc(d){
   });
   let jb = 0; joists.forEach(j => bys.forEach(y => { if (inside(P, j.c, y)) jb++; })); jb += bearers.reduce((s, b) => s + b.segs.length * 2, 0);
   let bj = 0; runs.forEach(r => { bj += Math.floor(r / jGap) + 1; }); // field boards crossing joists
-  const ply = Math.max(1, Math.round(+d.bearerPly || +R.bearerPly || 1)), bLabel = (ply > 1 ? ply + ' x ' : '') + bSize.replace('x', ' x ');
+  const ply = alu ? 1 : Math.max(1, Math.round(+d.bearerPly || +R.bearerPly || 1)), bLabel = (ply > 1 ? ply + ' x ' : '') + bSize.replace('x', ' x ');
   // height: bearers sit on stirrups or posts under the joists
   const clear = d.height - bp.t - jDepth - bDepth;
-  if (clear < 0) warn.push('Too low for bearers under joists (needs ' + mm(bp.t + jDepth + bDepth) + 'mm). Hang the joists off the bearers or use a low profile frame, and adjust the take-off.');
+  if (clear < 0 && !alu) warn.push('Too low for bearers under joists (needs ' + mm(bp.t + jDepth + bDepth) + 'mm). Hang the joists off the bearers or use a low profile frame, and adjust the take-off.');
+  if (alu && clear < 10) warn.push('Too low for ClickDeck joists on bearers: it needs at least ' + mm(bp.t + jDepth + bDepth + 10) + 'mm to the top of the boards (boards, 55 joist, 55 bearer and the smallest pedestal). Ask ClickDeck about a low profile (28) frame.');
+  if (alu) warn.push('ClickDeck ships from the east coast. Freight to WA is not in this price: get a cost from Decking Perth and add it under Extras.');
 
   // ---- materials ----
   const L = [];
@@ -1326,7 +1363,7 @@ function dzCalc(d){
     if (edgePieces.length) add('Decking', d.board, bp.name + ', square edge (' + [fw ? 'frame' : '', breakers.length ? 'breaker' : '', fRows ? 'fascia' : '', stepBoards ? 'risers' : ''].filter(Boolean).join(', ') + ')', Math.ceil(boardsFor(edgePieces) * (1 + R.waste / 100)), priceOf(d.board), 'boards');
   }
   // fixings
-  const fx = prod(bp.fix);
+  const fixK = alu && bp.fix === 'screwSS65' ? 'cdAlufix' : bp.fix, fx = prod(fixK); // timber boards on ClickDeck: Alufix screws into the aluminium
   if (fx && fx.perUse) { // hidden clips: charge only the clips this deck uses, at the box price per clip
     const clips = Math.ceil((bj + treadCross) * (bp.per || 1) * 1.05);
     add('Decking', bp.fix, 'CAMO Edge hidden clips with screws, ' + clips + ' used (charged per clip at the 450 box rate)', clips, priceOf(bp.fix) / fx.pack, 'clips');
@@ -1335,7 +1372,7 @@ function dzCalc(d){
     if (edgeScrews) add('Decking', 'capTor', prod('capTor').name, Math.ceil(edgeScrews * 1.05 / 100), priceOf('capTor'), 'packs');
   } else if (fx) {
     const crossings = bj + (fw ? Math.ceil(framePerim / R.joistSpacing) : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) + stepBoards * 3 + (fRows ? Math.ceil(exposedLen / 400) * fRows : 0);
-    add('Decking', bp.fix, fx.name, Math.ceil(crossings * bp.per / fx.pack), priceOf(bp.fix), fx.unit);
+    add('Decking', fixK, fx.name, Math.ceil(crossings * bp.per / fx.pack), priceOf(fixK), fx.unit);
   }
   // frame
   const jPieces = []; joists.forEach(j => j.segs.forEach(s => jPieces.push({len: s[1] - s[0], label: j.brk ? 'Joist each side of a breaker' : 'Joist'})));
@@ -1343,18 +1380,42 @@ function dzCalc(d){
   HE.forEach(e => jPieces.push({len: e.len, label: 'Trimmer round the cut-out'})); // and round every cut-out
   if (fw) HE.forEach(e => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push({len: e.len, label: 'Double joist beside the cut-out'}); });
   if (fw) edges.forEach((e, i) => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push({len: e.len, label: 'Double joist inside side ' + (i + 1)}); }); // doubled joists where the field boards stop
-  addPieces('Frame', 'pine' + jSize, jPieces, 300, 'Joists');
+  addPieces('Frame', jKey, jPieces, alu ? 0 : 300, 'Joists');
   const bPieces = []; bearers.filter(b => !b.wall).forEach((b, bi) => b.segs.forEach(s => { for (let i = 0; i < ply; i++) bPieces.push({len: s[1] - s[0], label: 'Bearer B' + (bi + 1)}); }));
-  addPieces('Frame', 'pine' + bSize, bPieces, 0, 'Bearers (' + (ply > 1 ? ply + ' boards each' : 'single') + ')');
-  if (wallPieces.length) { addPieces('Frame', 'pine' + bSize, wallPieces, 0, 'Wall plate'); add('Frame', 'mungo135', prod('mungo135').name, mungos, priceOf('mungo135'), 'each'); }
+  addPieces('Frame', bKey, bPieces, 0, 'Bearers' + (alu ? '' : ' (' + (ply > 1 ? ply + ' boards each' : 'single') + ')'));
+  if (wallPieces.length) { addPieces('Frame', bKey, wallPieces, 0, 'Wall plate'); add('Frame', 'mungo135', prod('mungo135').name, mungos, priceOf('mungo135'), 'each'); }
   if (stringers.length) addPieces('Frame', 'pine190x45', stringers, 0, 'Stringers');
   const jLm = jPieces.reduce((s, p) => s + p.len, 0) / 1000;
-  add('Frame', 'tripleGrip', prod('tripleGrip').name, Math.ceil(jb / 50), priceOf('tripleGrip'), 'boxes');
-  add('Frame', 'tape', prod('tape').name, Math.ceil(jLm / 20), priceOf('tape'), 'rolls');
+  let cdScrews = 0, droppers = 0;
+  if (alu) { // ClickDeck install guide: a hold down clip at every joist to bearer crossing, corner brackets where joists meet the perimeter joists
+    const joins = jPieces.concat(bPieces).reduce((s, p) => s + Math.max(0, Math.ceil(p.len / 6000) - 1), 0); // joiners where a run is longer than a 6m length
+    const jEnds = joists.reduce((s, j) => s + j.segs.length * 2, 0) + edges.length * 2 + HE.length * 2;
+    if (d.fascia && d.fascia !== 'none') { droppers = Math.ceil(exposedLen / 600) + exposed.length; addPieces('Frame', 'cd55', Array.from({length: droppers}, () => ({len: jDepth + bDepth, label: 'Fascia dropper'})), 0, 'Fascia droppers'); }
+    add('Frame', 'cdClip', prod('cdClip').name, Math.ceil(jb / 25), priceOf('cdClip'), 'packs');
+    add('Frame', 'cdCorner', prod('cdCorner').name, Math.ceil((jEnds + droppers) / 2), priceOf('cdCorner'), 'packs');
+    if (joins) add('Frame', 'cdJoiner', prod('cdJoiner').name, Math.ceil(joins / 6), priceOf('cdJoiner'), 'packs');
+    cdScrews = jb * 2 + (jEnds + droppers) * 4 + joins * 8;
+  } else {
+    add('Frame', 'tripleGrip', prod('tripleGrip').name, Math.ceil(jb / 50), priceOf('tripleGrip'), 'boxes');
+    add('Frame', 'tape', prod('tape').name, Math.ceil(jLm / 20), priceOf('tape'), 'rolls');
+  }
   // footings
   let stirrup = '';
   if (foot.length) {
-    if (clear <= 500) {
+    if (alu && !aluPosts) { // adjustable pedestals on concrete pads, the smallest that reaches; extensions add 80mm each above 190
+      const sizes = Object.keys(prod('cdPed').sizes).map(Number).sort((a, b) => a - b), need = Math.max(10, clear);
+      const s = sizes.find(z => z >= need) || 190, ext = need > 190 ? Math.ceil((need - 190) / 80) : 0;
+      stirrup = 'ClickDeck pedestals, ' + CD_PED_RANGE[s] + 'mm' + (ext ? ' + ' + ext + ' extension' + pl(ext) : '');
+      add('Footings', 'cdPed', 'ClickDeck adjustable pedestal ' + CD_PED_RANGE[s] + 'mm with joist connector', foot.length, priceOf('cdPed', s), 'each');
+      if (ext) add('Footings', 'cdPedExt', prod('cdPedExt').name, foot.length * ext, priceOf('cdPedExt'), 'each');
+      cdScrews += foot.length * 2;
+    } else if (alu) { // 100 x 100 aluminium posts on base brackets bolted to the footing, top bracket under the 110 bearer
+      stirrup = 'ClickDeck 100 x 100 aluminium posts';
+      addPieces('Footings', 'cdPost', foot.map(() => ({len: Math.max(100, clear), label: 'Post'})), 0, 'Posts');
+      add('Footings', 'cdPostBase', prod('cdPostBase').name, foot.length, priceOf('cdPostBase'), 'each');
+      add('Footings', 'cdPostTop', prod('cdPostTop').name, foot.length, priceOf('cdPostTop'), 'each');
+      cdScrews += foot.length * 8;
+    } else if (clear <= 500) {
       const sizes = Object.keys(prod('stirrupL').sizes).map(Number).sort((a, b) => a - b);
       const s = sizes.find(z => z >= Math.max(0, clear) + 100) || sizes[sizes.length - 1];
       stirrup = s + 'mm L stirrups';
@@ -1366,6 +1427,7 @@ function dzCalc(d){
     }
     add('Footings', 'concrete', prod('concrete').name, foot.length * R.concreteBags, priceOf('concrete'), 'bags');
   }
+  if (alu && cdScrews) add('Frame', 'cdHex', prod('cdHex').name, Math.ceil(cdScrews * 1.05 / 250), priceOf('cdHex'), 'packs');
   // fascia
   if (d.fascia && d.fascia !== 'none' && d.fascia !== 'edge' && prod(d.fascia)) addPieces('Fascia', d.fascia, exposed.map(e => e.len), 0);
   // oil
@@ -1433,7 +1495,7 @@ function dzCalc(d){
   // drawing geometry back in real space
   const back = (a, b) => swap ? [b, a] : [a, b];
   const seg = (horizW, c, s) => horizW ? back(s[0], c).concat(back(s[1], c)) : back(c, s[0]).concat(back(c, s[1]));
-  return {area: area, perim: perim, exposedLen: exposedLen, holes: HO, holeArea: holeArea, holePerim: holePerim, bp: bp, cover: cover, gap: gap, rows: rows, runs: runs, jSize: jSize, bSize: bSize, jGap: jGap, spanUsed: span,
+  return {sys: sys, sysName: (FRAME_SYS.find(x => x[0] === sys) || [])[1], mat: SY.mat, frameWord: SY.word, frameCol: SY.col, memW: SY.w, posts: alu ? aluPosts : clear > 500, postGap: postGap, jDepthV: jDepth, bDepthV: bDepth, aluPosts: aluPosts, area: area, perim: perim, exposedLen: exposedLen, holes: HO, holeArea: holeArea, holePerim: holePerim, bp: bp, cover: cover, gap: gap, rows: rows, runs: runs, jSize: jSize, bSize: bSize, jGap: jGap, spanUsed: span,
     clear: clear, stirrup: stirrup, warn: warn, lines: L, labour: LB, matInc: matInc, matEx: matEx, matSell: matSell, labEx: labEx, subEx: subEx, total: total,
     boardLm: boardLm, resto: restoInfo, footCount: foot.length, bearerCount: bearers.filter(b => !b.wall).length, wallCount: bearers.filter(b => b.wall).length, mungos: mungos,
     bLines: bearers.map((b, i, all) => ({p: b.c - bb.y0, wall: !!b.wall, n: all.slice(0, i + 1).filter(x => !x.wall).length})), deckDepth: bb.h, span: span[1], maxOver: maxOver, bAuto: !Array.isArray(d.bearerPos), spanIssues: spanIssues, joistCount: joists.filter(j => !j.brk).length,
@@ -1914,7 +1976,7 @@ function overviewText(d, g){
     b.push('The existing frame is reused. Once the old boards are up we check every joist; any rotten or damaged framing is shown to you and priced before we replace it.');
     return b.join(' ');
   }
-  const bits = ['Supply and install a ' + m2(g.area) + ' m² deck in ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on a treated pine frame (' + g.jSize + ' joists at ' + rules().joistSpacing + 'mm centres on ' + (g.bLabel || g.bSize) + ' bearers) on concrete footings.'];
+  const bits = ['Supply and install a ' + m2(g.area) + ' m² deck in ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on a ' + g.frameWord + ' frame (' + (g.sys === 'alu' ? 'ClickDeck ' + g.jSize.replace('x', ' x ') + ' joists at ' + mm(g.jGap) + 'mm centres on ' + g.bLabel + ' bearers on ' + (g.aluPosts ? '100 x 100 aluminium posts' : 'adjustable pedestals') : g.jSize + ' joists at ' + rules().joistSpacing + 'mm centres on ' + (g.bLabel || g.bSize) + ' bearers') + ') on concrete footings.'];
   if (g.holes && g.holes.length) bits.push(g.holes.map(h => 'a ' + (h.w / 1000).toFixed(1) + ' x ' + (h.h / 1000).toFixed(1) + 'm cut-out' + (!h.name || /^cut-out/i.test(h.name) ? '' : ' for the ' + h.name.toLowerCase())).join(' and ').replace(/^a/, 'A') + ', framed with trimmers and bearers either side' + (d.frame ? ' and finished with a picture frame border' : '') + '.');
   if (d.frame) bits.push('Picture frame border around the deck.');
   if (g.wallCount) bits.push('A wall plate fixed to the house with M10 mungo anchors at ' + mm(+rules().wallFix || 850) + 'mm centres carries the joists along the house side.');
@@ -2148,12 +2210,12 @@ function dzScene(d, g, mode){
   // footings, posts, bearers, joists
   g.draw.foot.forEach(f => {
     prism([[f[0] - 160, f[1] - 160], [f[0] + 160, f[1] - 160], [f[0] + 160, f[1] + 160], [f[0] - 160, f[1] + 160]], 0, 25, '#a9a9a4', 1);
-    if (zB0 > 30) prism([[f[0] - 45, f[1] - 45], [f[0] + 45, f[1] - 45], [f[0] + 45, f[1] + 45], [f[0] - 45, f[1] + 45]], 25, zB0, g.clear > 500 ? '#8e8a6d' : '#7b7f82', 1);
+    if (zB0 > 30) prism([[f[0] - 45, f[1] - 45], [f[0] + 45, f[1] - 45], [f[0] + 45, f[1] + 45], [f[0] - 45, f[1] + 45]], 25, zB0, g.sys === 'alu' ? '#8d949b' : g.posts ? '#8e8a6d' : '#7b7f82', 1);
   });
-  g.draw.bearers.forEach(b => b.lines.forEach(l => beam([l[0], l[1]], [l[2], l[3]], b.wall ? 45 : 45 * g.ply, zB0, zJ0, '#c9a15f', 1, 1500)));
-  g.draw.joists.forEach(l => beam([l[0], l[1]], [l[2], l[3]], 45, zJ0, zJ1, '#d8b878', 1, 1500));
-  E.forEach(e => strip(e, e.inn, 0, 45, zJ0, zJ1, '#d1af6e', 1, 1500));
-  (g.holes || []).forEach(hl => holeEdges(hl).forEach(e => strip(e, e.inn, 0, 45, zJ0, zJ1, '#d1af6e', 1, 1500))); // trimmers round each cut-out
+  g.draw.bearers.forEach(b => b.lines.forEach(l => beam([l[0], l[1]], [l[2], l[3]], b.wall ? 45 : (g.sys === 'alu' ? +g.bSize.split('x')[1] : g.memW) * g.ply, zB0, zJ0, g.frameCol[0], 1, 1500)));
+  g.draw.joists.forEach(l => beam([l[0], l[1]], [l[2], l[3]], g.memW, zJ0, zJ1, g.frameCol[1], 1, 1500));
+  E.forEach(e => strip(e, e.inn, 0, g.memW, zJ0, zJ1, g.frameCol[2], 1, 1500));
+  (g.holes || []).forEach(hl => holeEdges(hl).forEach(e => strip(e, e.inn, 0, g.memW, zJ0, zJ1, g.frameCol[2], 1, 1500))); // trimmers round each cut-out
   const steps = stepPlaces(d);
   if (mode === 'frame') {
     steps.forEach(s => { const rise = h / (s.n + 1); for (let k = 1; k <= s.n; k++) { const e = {a: s.a, b: s.b, len: s.w}; strip(e, s.out, 0, k * s.going, 0, 40, '#c9a15f', 2); strip(e, s.out, (k - 1) * s.going, k * s.going, h - k * rise - 30, h - k * rise, '#d8b878', 2); } });
@@ -2514,7 +2576,7 @@ window.addEventListener('resize', () => { if (view === 'design' && dzLayer === '
 /* multi-level decks. Level 1 is the design itself; every other level is a design of its own with parentId pointing at
    level 1 and ox/oy (mm) placing it on level 1's plan. Each level has its own shape, height, frame, steps and balustrade.
    Name, client, job type, boards and oil are shared. Prices and materials add the levels together. */
-const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts', 'optOil', 'optBal', 'optSteps', 'north', 'balStyle', 'stepLights'];
+const LEVEL_SHARED = ['name', 'board', 'leadId', 'kind', 'oil', 'overview', 'boardOpts', 'optOil', 'optBal', 'optSteps', 'north', 'balStyle', 'stepLights', 'sys', 'sysOpts'];
 function levelRoot(d){ return d && d.parentId ? (state.designs.find(x => x.id === d.parentId) || d) : d; }
 function levelsOf(d){ const r = levelRoot(d); return r ? [r].concat(state.designs.filter(x => x.parentId === r.id)) : []; }
 function levelLabel(x, i){ return x.levelName || 'Level ' + (i + 1); }
@@ -2605,6 +2667,10 @@ function baseQuoteText(d){ return withOptional(d, [], () => quoteText(d, dzCalcA
 function shareable(d){ return boardChoices(d).length > 1 || optionalItems(d).length > 0; }
 function optionsTableHtml(d, forClient){
   const P = boardOptionPrices(d), gst = n => Math.round(n * (1 + GST_RATE)), cur = levelRoot(d).board; let h = '';
+  if (levelRoot(d).sysOpts && levelRoot(d).kind === 'build') { const S = sysPrices(d), cs = frameSys(d), why = {h3: 'Treated pine, the standard deck frame', h4: 'Pine treated to H4, for in-ground contact and wet sites', alu: 'Aluminium: no rot, termites or warping, a dead flat frame'};
+    h += (forClient ? '<h2>Framework options</h2><p>The price above is on ' + esc(S.find(s => s.id === cs).name) + ' framing. The same deck on the other frames:</p>' : '<h3 style="margin:14px 0 6px">Framework options for the client</h3>') +
+      '<div class="tablewrap"><table><thead><tr><th>Framework</th><th>Price + GST</th></tr></thead><tbody>' +
+      S.map(s => '<tr><td>' + (s.id === cs ? '<b>' + esc(s.name) + '</b>' : esc(s.name)) + '<br><span class="meta">' + why[s.id] + '</span></td><td>' + cash(s.ex) + '</td></tr>').join('') + '</tbody></table></div>'; }
   if (P.length > 1) h += (forClient ? '<h2>Decking options</h2><p>The price above is for ' + esc(P[0].name.replace(/, \d.*$/, '')) + '. The same deck in the other boards:</p>' : '<h3 style="margin:14px 0 6px">Board options for the client</h3>') +
     '<div class="tablewrap"><table><thead><tr><th>Boards</th><th>Price + GST</th><th>Per m² + GST</th></tr></thead><tbody>' +
     P.map(p => '<tr><td>' + (p.id === cur ? '<b>' + esc(p.name) + '</b>' + (forClient ? '' : ' <span class="meta">(main price)</span>') : esc(p.name)) + '</td><td>' + cash(p.ex) + '</td><td>' + cash(p.perM2) + '</td></tr>').join('') + '</tbody></table></div>';
@@ -2924,11 +2990,11 @@ function renderDesign(){
     (redeck ? '<section class="panel"><h2>Re-deck</h2><p class="sub">New boards on the existing frame. The frame, footings and steps stay as they are.</p>' +
       '<div class="checks"><label><input type="checkbox" data-dz="rdDemo"' + (d.rdDemo !== false ? ' checked' : '') + '> Remove and dispose of the old decking boards</label></div>' +
       '<div class="grid2">' + f('Skip bins', num('skips', d.skips, 1)) + f('Deck height (mm, for the 3D view)', num('height', d.height, 10)) + '</div></section>' :
-    '<section class="panel"><h2>Frame</h2><div class="grid2">' + f('Deck height to top of boards (mm)', num('height', d.height, 10)) +
+    '<section class="panel"><h2>Frame</h2><div id="dzSys">' + frameSysHtml(d) + '</div><div class="grid2">' + f('Deck height to top of boards (mm)', num('height', d.height, 10)) + (frameSys(d) !== 'h3' ? '</div>' :
       f('Joists', '<select data-dz="joist"><option value="">Default (' + R.joistSize + ')</option>' + opt(d.joist, sizes) + '</select>') +
       f('Bearers', '<select data-dz="bearer"><option value="">Default (' + R.bearerSize + ')</option>' + opt(d.bearer, bsizes) + '</select>') +
-      f('Bearer build', '<select data-dz="bearerPly">' + opt(String(d.bearerPly || ''), [['', 'Default (' + (+R.bearerPly > 1 ? R.bearerPly + ' boards, doubled' : 'single') + ')'], ['2', 'Double (2 boards)'], ['1', 'Single']]) + '</select>') + '</div>' +
-      (d.house.length ? '<div class="checks"><label><input type="checkbox" data-dz="wallPlate"' + (d.wallPlate !== false ? ' checked' : '') + '> Wall plate on the house side instead of a bearer (M10 x 135 mungoes @ ' + mm(+R.wallFix || 850) + ')</label></div>' : '') +
+      f('Bearer build', '<select data-dz="bearerPly">' + opt(String(d.bearerPly || ''), [['', 'Default (' + (+R.bearerPly > 1 ? R.bearerPly + ' boards, doubled' : 'single') + ')'], ['2', 'Double (2 boards)'], ['1', 'Single']]) + '</select>') + '</div>') + '<div id="dzHB">' + heightBtns(d) + '</div>' +
+      (d.house.length && frameSys(d) !== 'alu' ? '<div class="checks"><label><input type="checkbox" data-dz="wallPlate"' + (d.wallPlate !== false ? ' checked' : '') + '> Wall plate on the house side instead of a bearer (M10 x 135 mungoes @ ' + mm(+R.wallFix || 850) + ')</label></div>' : '') +
       '<div id="dzBear">' + bearPanel(d, dzCalc(d)) + '</div></section>' +
     '<section class="panel"><h2>Steps, balustrade, demo</h2>' +
       d.steps.map((s, i) => '<div class="grid3 rowin">' + f('Step width (mm)', '<input type="number" data-dzstep="' + i + ':w" value="' + (s.w || '') + '" step="10">') + f('Number of steps <span class="meta">(' + stepGeom(d, s).best + ' suits ' + mm(d.height) + 'mm)</span>', '<input type="number" data-dzstep="' + i + ':n" value="' + (s.n || 1) + '" min="1">') +
@@ -2962,6 +3028,29 @@ function bearLimits(g, k){ // k = index into g.bLines
   const lo = Math.max(prev != null ? prev + 150 : 0, next != null ? next - g.span : g.deckDepth - g.maxOver);
   const hi = Math.min(next != null ? next - 150 : g.deckDepth, prev != null ? prev + g.span : g.maxOver);
   return [Math.ceil(lo), Math.floor(hi)];
+}
+// the same deck on each framework, for the three buttons and the client's options
+function withSys(d, k, fn){
+  const L = levelsOf(d), was = L.map(x => x.sys);
+  L.forEach(x => { x.sys = k; });
+  try { return fn(); } finally { L.forEach((x, i) => { x.sys = was[i]; }); }
+}
+function sysPrices(d){ return FRAME_SYS.map(s => withSys(d, s[0], () => { const A = dzCalcAll(d), g = dzCalc(d); return {id: s[0], name: s[1], ex: Math.round(A.subEx), area: A.area, g: g}; })); }
+function frameSysHtml(d){
+  const cur = frameSys(d), P = sysPrices(d), base = P.find(p => p.id === cur).ex, r = levelRoot(d);
+  const sub = p => p.id === 'alu' ? (p.g.aluPosts ? '110 bearers on posts' : '55 on 55, pedestals') : p.id === 'h4' ? '88 x 44 eXtreme, 5.4m' : (d.joist || rules().joistSize).replace('x', ' x ') + ' MGP10';
+  return '<p class="sub" style="margin:0 0 6px">Framework. Prices are the whole job + GST, with Decking Perth\'s prices.</p><div class="seg">' + P.map(p =>
+    '<label style="flex:1 1 150px;flex-direction:column;align-items:flex-start;gap:2px"><span><input type="radio" name="dzsys" data-dz="sys" value="' + p.id + '"' + (p.id === cur ? ' checked' : '') + '> <b>' + esc(p.name) + '</b></span>' +
+      '<span class="meta">' + esc(sub(p)) + '</span><span>' + cash(p.ex) + (p.id === cur ? '' : ' <span class="meta">(' + (p.ex >= base ? '+' : '−') + cash(Math.abs(p.ex - base)) + ')</span>') + '</span></label>').join('') + '</div>' +
+    (r.kind === 'build' ? '<div class="checks" style="margin:-4px 0 10px"><label><input type="checkbox" data-dz="sysOpts"' + (r.sysOpts ? ' checked' : '') + '> Show the client all three framework prices as options</label></div>' : '');
+}
+// one-tap heights, with what each one means for the chosen framework
+function heightBtns(d){
+  const g = dzCalc(d), H = [150, 200, 300, 450, 600, 800, 1000, 1200], t = g.bp.t, sys = g.sys;
+  const what = h => { if (sys === 'alu') { const p = h - t - 110; return p < 10 ? 'too low for ClickDeck joist on bearer' : p <= CD_PED_MAX ? 'ClickDeck on pedestals (' + Math.round(p) + 'mm)' : 'ClickDeck on 100 x 100 posts'; }
+    const c = h - t - g.jDepthV - g.bDepthV; return c < 0 ? 'too low for joists on bearers' : c <= 500 ? 'L stirrups' : 'H4 posts'; };
+  return '<p class="sub" style="margin:2px 0 4px">Quick heights:</p><div class="chips" style="margin:0 0 6px">' + H.map(h => '<button type="button" class="btn small' + (+d.height === h ? ' primary' : '') + '" data-act="dzHeight" data-h="' + h + '" title="' + esc(what(h)) + '">' + h + '</button>').join('') + '</div>' +
+    '<p class="meta" style="margin:0 0 10px">At ' + mm(d.height) + 'mm: ' + esc(sys === 'alu' ? g.stirrup || what(+d.height) : what(+d.height)) + '. Hover a button to see what each height uses.</p>';
 }
 function bearPanel(d, g){
   const side = d.dir === 'v' ? 'left' : 'top', L = g.bLines;
@@ -3082,6 +3171,7 @@ function dzRefresh(){
   const ae = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
   const bk = $('#dzBrk'); if (bk && ae.dzbreak == null) bk.innerHTML = breakPanel(d, g);
   const br = $('#dzBear'); if (br && ae.dzbear == null) br.innerHTML = bearPanel(d, g);
+  const sy = $('#dzSys'); if (sy && !dzDrag && !dzHDrag && !dzSDrag) sy.innerHTML = frameSysHtml(d); const hb = $('#dzHB'); if (hb && ae.dz !== 'height') hb.innerHTML = heightBtns(d);
 }
 function touch(d){ d.updated = today(); save(); if (state.designs.indexOf(d) >= 0) histNote(d); }
 /* undo and redo while designing: a copy of the design (every level) after each change. The yard photo and the
@@ -3165,7 +3255,7 @@ function elevView(d, g, view){
     top = Math.max(top, H + 1100 + fs * 2);
   });
   // footings, and the stirrups or posts on them (one drawn where several line up)
-  const posts = g.clear > 500, fh = [...new Set(g.draw.foot.map(p => Math.round(hOf(p) / 20) * 20))];
+  const posts = g.posts, fh = [...new Set(g.draw.foot.map(p => Math.round(hOf(p) / 20) * 20))];
   fh.forEach(h => {
     s += rect(h - 150, h + 150, -450, 0, 'fill="' + CONC + '" stroke="' + INK + '" stroke-width="' + sw * 0.6 + '" stroke-dasharray="' + sw * 4 + ' ' + sw * 3 + '"');
     if (posts) s += rect(h - 45, h + 45, -350, zB, 'fill="#bba57c" ' + thin);
@@ -3227,9 +3317,9 @@ function elevView(d, g, view){
   const bh = [].concat(...g.draw.bearers.map(b => b.lines.map(l => { const a = hOf([l[0], l[1]]), c = hOf([l[2], l[3]]); return Math.abs(c - a) > 50 ? Math.max(a, c) - 200 : a; })));
   const items = [['Decking: ' + g.bp.name + ', ' + g.gap + 'mm gaps', h1 - 300, H - t / 2]];
   if (F) items.push([F.name, h1 - 200, H - F.h / 2]);
-  items.push(['Joists: ' + String(g.jSize).replace('x', ' x ') + ' H3 MGP10 at ' + mm(g.jGap) + ' centres, rim joist all round', h1 - 120, (zB + zJ) / 2]);
-  if (bh.length) items.push(['Bearers: ' + g.bLabel + ' H3 MGP10', nearest(bh), (zU + zB) / 2]);
-  if (fh.length) items.push([posts ? 'H4 posts 90 x 90, 2 M10 cup head bolts each' : (g.stirrup || 'Galv L stirrups') + ', 2 M10 bolts each', nearest(fh), posts ? zU / 2 : Math.max(zU, 0) / 2 - 60]);
+  items.push(['Joists: ' + String(g.jSize).replace('x', ' x ') + ' ' + g.mat + ' at ' + mm(g.jGap) + ' centres, rim joist all round', h1 - 120, (zB + zJ) / 2]);
+  if (bh.length) items.push(['Bearers: ' + g.bLabel + ' ' + g.mat + '', nearest(bh), (zU + zB) / 2]);
+  if (fh.length) items.push([g.sys === 'alu' ? (posts ? '100 x 100 aluminium posts, base and top brackets' : g.stirrup + ', hex screwed to the bearer') : posts ? 'H4 posts 90 x 90, 2 M10 cup head bolts each' : (g.stirrup || 'Galv L stirrups') + ', 2 M10 bolts each', nearest(fh), posts ? zU / 2 : Math.max(zU, 0) / 2 - 60]);
   if (fh.length) items.push(['Concrete footing, ' + R.concreteBags + ' bags each. Size and depth to suit the soil', nearest(fh) + 150, -300]);
   if (BR.runs.length) items.push(['Balustrade 1000mm high, gaps under 125mm', Math.max(...BR.runs.map(r => Math.max(hOf(r.a), hOf(r.b)))), H + 975]);
   // numbered tags down the right, each with a leader to what it names. The words go in the key beside the drawing
@@ -3261,7 +3351,7 @@ function elevationsSvg(d, g){
 /* ---------- typical section through the deck, and where it meets the house. Drawn at about 1:10, heights shortened when the deck is high ---------- */
 function sectionSvg(d, g){
   const R = rules(), bp = g.bp, t = bp.t, gp = g.gap, bw = bp.w, jD = +String(g.jSize).split('x')[0] || 90, bD = +String(g.bSize).split('x')[0] || 90, ply = g.ply || 1;
-  const posts = g.clear > 500, clr = Math.max(60, Math.min(g.clear, posts ? 450 : 300)), cut = g.clear > clr + 20; // drawn clearance under the bearer
+  const posts = g.posts, clr = Math.max(60, Math.min(g.clear, posts ? 450 : 300)), cut = g.clear > clr + 20; // drawn clearance under the bearer
   const zU = clr, zB = zU + bD, zJ = zB + jD, zT = zJ + t, fs = 34, sw = 1.3, key = [], kn = l => { let i = key.indexOf(l); if (i < 0) { key.push(l); i = key.length - 1; } return String(i + 1); };
   const rect = (x0, x1, z0, z1, attr) => '<rect x="' + Math.min(x0, x1) + '" y="' + -Math.max(z0, z1) + '" width="' + Math.abs(x1 - x0) + '" height="' + Math.abs(z1 - z0) + '" ' + (attr || '') + '/>';
   const line = (x0, z0, x1, z1, attr) => '<line x1="' + x0 + '" y1="' + -z0 + '" x2="' + x1 + '" y2="' + -z1 + '" ' + (attr || '') + '/>';
@@ -3278,20 +3368,25 @@ function sectionSvg(d, g){
   const fixName = clip ? 'CAMO hidden clips in the gaps, ' + (bp.per || 1) + ' per joist' : '2 x 10g x 65 stainless decking screws per joist, pre-drill and countersink';
   // detail 1: through the frame, across the boards
   const W1 = 1000, cx = 500;
-  let s1 = groundHatch(-60, W1 + 60) + footing(cx);
-  if (posts) s1 += rect(cx - 45 - 90, cx - 45, -350, zB, 'fill="#bba57c" ' + thin) + [0.3, 0.7].map(f => '<circle cx="' + (cx - 90) + '" cy="' + -(zU + bD * f) + '" r="6" fill="' + INK + '"/>').join('');
+  const alu = g.sys === 'alu', ALU = '#b9bec3', hbw = alu ? (+String(g.bSize).split('x')[1] || 50) / 2 : ply * 22.5;
+  let s1 = groundHatch(-60, W1 + 60) + (alu && !posts ? rect(cx - 175, cx + 175, -150, 0, 'fill="' + CONC + '" stroke="' + INK + '" stroke-width="' + sw + '" stroke-dasharray="6 4"') : footing(cx));
+  if (alu && posts) s1 += rect(cx - 50, cx + 50, 8, zU - 8, 'fill="' + ALU + '" ' + thin) + rect(cx - 75, cx + 75, 0, 8, 'fill="' + METAL + '"') + rect(cx - 60, cx + 60, zU - 8, zU, 'fill="' + METAL + '"');
+  else if (alu) s1 += '<path d="M' + (cx - 100) + ' 0 L' + (cx - 60) + ' ' + -Math.min(30, zU / 3) + ' H' + (cx + 60) + ' L' + (cx + 100) + ' 0 Z" fill="#3b3f44" ' + thin + '/>' + // adjustable pedestal: base, threaded stem, head
+    rect(cx - 30, cx + 30, Math.min(30, zU / 3), zU - 10, 'fill="#55595e" ' + thin) + rect(cx - 70, cx + 70, zU - 10, zU, 'fill="#3b3f44"');
+  else if (posts) s1 += rect(cx - 45 - 90, cx - 45, -350, zB, 'fill="#bba57c" ' + thin) + [0.3, 0.7].map(f => '<circle cx="' + (cx - 90) + '" cy="' + -(zU + bD * f) + '" r="6" fill="' + INK + '"/>').join('');
   else s1 += rect(cx - ply * 22.5 - 6, cx - ply * 22.5, -220, zU + bD * 0.85, 'fill="' + METAL + '" ' + thin) + rect(cx - ply * 22.5 - 6, cx + ply * 22.5 + 6, zU - 6, zU, 'fill="' + METAL + '"');
-  for (let i = 0; i < ply; i++) s1 += rect(cx - ply * 22.5 + i * 45, cx - ply * 22.5 + (i + 1) * 45, zU, zB, 'fill="' + PINE + '" ' + thin);
-  s1 += rect(0, W1, zB, zJ, 'fill="' + PINE + '" ' + thin) + rect(0, W1, zJ, zJ + 3, 'fill="#222"');
+  if (alu) s1 += rect(cx - hbw, cx + hbw, zU, zB, 'fill="' + ALU + '" ' + thin) + rect(cx - hbw + 5, cx + hbw - 5, zU + 5, zB - 5, 'fill="#e3e6e9" ' + thin); // hollow aluminium bearer
+  else for (let i = 0; i < ply; i++) s1 += rect(cx - ply * 22.5 + i * 45, cx - ply * 22.5 + (i + 1) * 45, zU, zB, 'fill="' + PINE + '" ' + thin);
+  s1 += rect(0, W1, zB, zJ, 'fill="' + (alu ? ALU : PINE) + '" ' + thin) + (alu ? '' : rect(0, W1, zJ, zJ + 3, 'fill="#222"'));
   s1 += '<path d="M' + (cx + ply * 22.5) + ' ' + -(zB + 40) + ' h18 v' + 40 + ' h22" fill="none" stroke="' + METAL + '" stroke-width="5"/>';
   s1 += boards(0, W1);
   if (cut) s1 += txt(cx + 170, zU / 2, 'Height varies, ' + mm(g.clear) + ' here', 'font-size="' + fs * 0.85 + '" fill="#5f6b65"');
   const c1 = callouts([
     ['Decking: ' + bp.name + ', ' + gp + 'mm gaps', W1 - 60, zT - t / 2], [fixName, clip ? W1 - 140 : W1 - 175, zJ + (clip ? 6 : -20)],
-    ['Joist tape on top of every joist', W1 - 40, zJ + 1.5], ['Joist ' + String(g.jSize).replace('x', ' x ') + ' H3 MGP10 at ' + mm(g.jGap) + ' centres', W1 - 30, (zB + zJ) / 2],
-    ['Triple grip, every joist to every bearer', cx + ply * 22.5 + 30, zB + 20], ['Bearer ' + g.bLabel + ' H3 MGP10', cx, (zU + zB) / 2],
-    [posts ? 'H4 post 90 x 90, 2 M10 cup head bolts' : (g.stirrup || 'Galv L stirrup').replace(/s$/, '') + ', 2 M10 bolts', posts ? cx - 90 : cx - ply * 22.5 - 3, posts ? zU - 60 : Math.max(20, zU / 2)],
-    ['Concrete footing, ' + R.concreteBags + ' bags. Size and depth to suit the soil', cx + 150, -250], ['Ground', W1 - 10, 0]], W1 + 60);
+    [g.sys === 'alu' ? 'Joists clipped in at 450 centres max' : 'Joist tape on top of every joist', W1 - 40, zJ + 1.5], ['Joist ' + String(g.jSize).replace('x', ' x ') + ' ' + g.mat + ' at ' + mm(g.jGap) + ' centres', W1 - 30, (zB + zJ) / 2],
+    [g.sys === 'alu' ? 'Hold down clip, every joist to every bearer' : 'Triple grip, every joist to every bearer', cx + ply * 22.5 + 30, zB + 20], ['Bearer ' + g.bLabel + ' ' + g.mat + '', cx, (zU + zB) / 2],
+    [g.sys === 'alu' ? (posts ? '100 x 100 aluminium post, base and top brackets' : 'Adjustable pedestal on a concrete pad') : posts ? 'H4 post 90 x 90, 2 M10 cup head bolts' : (g.stirrup || 'Galv L stirrup').replace(/s$/, '') + ', 2 M10 bolts', posts ? cx - 90 : cx - ply * 22.5 - 3, posts ? zU - 60 : Math.max(20, zU / 2)],
+    alu && !posts ? ['Concrete pad about 350mm wide, ' + R.concreteBags + ' bags. Fix the pedestal down with nylon anchors', cx + 150, -100] : ['Concrete footing, ' + R.concreteBags + ' bags. Size and depth to suit the soil', cx + 150, -250], ['Ground', W1 - 10, 0]], W1 + 60);
   const detail1 = {body: s1 + c1.s, w: W1 + 60 + fs * 2, top: zT + 60, low: Math.min(-470, c1.low - fs)};
   // detail 2: where the deck meets the house wall (only if a side is against the house)
   let detail2 = null;
@@ -3301,7 +3396,7 @@ function sectionSvg(d, g){
     for (let i = 0; i < ply; i++) s2 += rect(i * 45, (i + 1) * 45, zU + jD * 0, zB, 'fill="' + PINE + '" ' + thin);
     s2 += line(-150, (zU + zB) / 2, ply * 45 + 20, (zU + zB) / 2, 'stroke="' + METAL + '" stroke-width="10"') + rect(ply * 45, ply * 45 + 16, (zU + zB) / 2 - 16, (zU + zB) / 2 + 16, 'fill="' + METAL + '"');
     s2 += rect(0, W2, zB, zJ, 'fill="' + PINE + '" ' + thin) + rect(0, W2, zJ, zJ + 3, 'fill="#222"') + boards(10, W2);
-    const c2 = callouts([['House wall', -115, zT + 300], ['Wall plate ' + g.bLabel + ' H3 MGP10, fixed to the wall', ply * 22.5, zU + 15],
+    const c2 = callouts([['House wall', -115, zT + 300], ['Wall plate ' + g.bLabel + ' ' + g.mat + ', fixed to the wall', ply * 22.5, zU + 15],
       ['M10 x 135 galv mungo every ' + mm(+R.wallFix || 850) + 'mm', ply * 45 + 8, (zU + zB) / 2], ['Joists sit on the wall plate, triple grip each', W2 - 80, (zB + zJ) / 2],
       ['Keep the top of the boards below the door sill and clear of weep holes', -10, zT + 30]], W2 + 60);
     detail2 = {body: s2 + c2.s, w: 230 + W2 + 60 + fs * 2, x0: -260, top: zT + 470, low: Math.min(-220, c2.low - fs)};
@@ -3403,10 +3498,10 @@ function siteSheets(d, g){
   const R = rules();
   const sched = '<table><tbody>' +
     '<tr><th>Deck</th><td>' + m2(g.area) + ' m², ' + mm(g.perim) + 'mm perimeter, height to top of boards ' + mm(d.height) + 'mm</td></tr>' +
-    '<tr><th>Joists</th><td>' + g.jSize + ' H3 MGP10 at ' + mm(g.jGap) + 'mm centres max (' + R.joistSpacing + 'mm rule), rim joists all round' + (d.frame ? ', doubled where field boards stop at the picture frame' : '') + '</td></tr>' +
-    '<tr><th>Bearers</th><td>' + g.bearerCount + ' bearers, each ' + g.bLabel + ' H3 MGP10, joists overhang the end bearers ' + R.bearerInset + 'mm. Spacing shown on the left of the plan.</td></tr>' +
-    '<tr><th>Footings</th><td>' + g.footCount + ' footings, ' + g.stirrup + ', ' + R.concreteBags + ' bags of concrete each, at ' + mm(R.postSpacing) + 'mm max along each bearer</td></tr>' +
-    '<tr><th>Fixings</th><td>Triple grip every joist to bearer, joist tape on all joists</td></tr></tbody></table>';
+    '<tr><th>Joists</th><td>' + g.jSize + ' ' + g.mat + ' at ' + mm(g.jGap) + 'mm centres max (' + R.joistSpacing + 'mm rule), rim joists all round' + (d.frame ? ', doubled where field boards stop at the picture frame' : '') + '</td></tr>' +
+    '<tr><th>Bearers</th><td>' + g.bearerCount + ' bearers, each ' + g.bLabel + ' ' + g.mat + ', joists overhang the end bearers ' + R.bearerInset + 'mm. Spacing shown on the left of the plan.</td></tr>' +
+    '<tr><th>Footings</th><td>' + g.footCount + ' footings, ' + g.stirrup + ', ' + R.concreteBags + ' bags of concrete each, at ' + mm(g.postGap) + 'mm max along each bearer</td></tr>' +
+    '<tr><th>Fixings</th><td>' + (g.sys === 'alu' ? 'ClickDeck hold down clip at every joist to bearer, corner brackets at joist ends, 20mm hex screws' : 'Triple grip every joist to bearer, joist tape on all joists') + '</td></tr></tbody></table>';
   const S = [], add = (t, main, side, opt) => S.push([t, sheetPage(t, d, main, side, opt)]);
   if (!d.parentId && siteOf(d).length) add('Site plan', planSvg(d, g, {boards: true, dims: true, print: true}), '<p>The deck in its surroundings: the house with its doors and windows, and the yard as measured on site. Yard sizes are a guide only, not a survey.</p>' + siteKeyHtml(d), {fit: true});
   add('Framing plan', planSvg(d, g, {frame: true, dims: true, print: true, site: false}), sched, {fit: true});
@@ -3440,7 +3535,13 @@ function notesSheet(r){
     sec('General', ['These drawings are a builder\'s layout for the deck shown. They are not an engineering design. Where a building permit, certifier or engineer is involved, their requirements come first.',
       'All dimensions are in mm. Check every dimension and level on site before ordering or cutting.', 'Read these notes with all the other sheets in this set.']) +
     sec('Before digging', ['Locate underground services (Before You Dig Australia) before digging any footing.', 'Footing size and depth to suit the soil and the site. ' + R.concreteBags + ' bags of concrete allowed for each footing.']) +
-    sec('Frame', ['Framing timber is H3 treated MGP10 pine. Posts in the ground are H4.', 'Joists ' + String(g.jSize).replace('x', ' x ') + ' at ' + mm(g.jGap) + 'mm centres maximum, with spans kept within the MGP10 deck joist span table.',
+    sec('Frame', g.sys === 'alu' ? ['ClickDeck aluminium framing (6063-T6), installed to the ClickDeck installation guide and span table (residential, 2.5kPa).',
+      'Joists ClickDeck ' + String(g.jSize).replace('x', ' x ') + ' at ' + mm(g.jGap) + 'mm centres maximum (450 max), spans within ' + mm(g.spanUsed[1]) + 'mm continuous, no more than 300mm cantilever.',
+      'Bearers ClickDeck ' + g.bLabel + ' on ' + (g.aluPosts ? '100 x 100 aluminium posts with base and top brackets' : 'adjustable pedestals (' + g.stirrup.replace(/^ClickDeck pedestals, /, '') + ')') + ' at ' + mm(g.postGap) + 'mm centres maximum, on concrete pads about 350mm wide.',
+      'Hold down clip at every joist to bearer crossing, on alternating sides. Corner brackets where joists meet the perimeter joists. Joiners where a run is longer than 6m.',
+      'Level every pedestal to the first one set off the house, with 5 to 10mm adjustment left. Allow 1:100 fall for drainage. Fix pedestals down with nylon anchors.',
+      g.bp.timber ? 'Timber boards fixed with ClickDeck Alufix screws.' : 'Boards fixed with clips suited to aluminium joists.'] :
+      ['Framing timber is ' + g.frameWord + ' MGP10. Posts in the ground are H4.', 'Joists ' + String(g.jSize).replace('x', ' x ') + ' at ' + mm(g.jGap) + 'mm centres maximum, with spans kept within the MGP10 deck joist span table.',
       'Bearers ' + g.bLabel + '. Joists overhang the outside bearers by no more than ' + mm(+R.maxOverhang || 450) + 'mm.', 'Triple grip every joist to every bearer. Joist tape on top of every joist.', 'Seal any cut ends of treated timber.',
       'All fixings galvanised or stainless steel.', house ? 'Wall plate fixed to the house with M10 x 135 galv mungoes at ' + mm(+R.wallFix || 850) + 'mm centres. Keep subfloor vents and weep holes clear, and the top of the boards below the door sill.' : '']) +
     sec('Decking', [bp.name + ' with ' + g.gap + 'mm gaps.', bp.timber ? 'Face fixed with two 10g x 65 stainless decking screws at every joist. Pre-drill near board ends.' : 'Fixed with hidden clips, installed to the board maker\'s instructions. Square edge boards are face screwed with colour matched screws.',
@@ -3452,7 +3553,7 @@ function notesSheet(r){
 function coverSheet(r, list){
   const L = levelsOf(r), A = dzCalcAll(r), g = dzCalc(r), l = r.leadId ? find(r.leadId) : null;
   const facts = [['Deck', m2(A.area) + ' m²' + (L.length > 1 ? ' over ' + L.length + ' levels' : '')], ['Height', L.map(x => mm(x.height) + 'mm').join(', ') + ' to top of boards'],
-    ['Boards', g.bp.name], ['Frame', String(g.jSize).replace('x', ' x ') + ' joists on ' + g.bLabel + ' bearers, H3 MGP10']];
+    ['Boards', g.bp.name], ['Frame', String(g.jSize).replace('x', ' x ') + ' joists on ' + g.bLabel + ' bearers, ' + g.mat + '']];
   return sheetPage('Cover and drawing list', r, '<div style="display:grid;grid-template-columns:1.5fr 1fr;gap:6mm;width:100%;align-items:start">' +
     '<img class="r3" style="margin:0;max-height:100mm;object-fit:contain" src="' + ((photoOf(r) && photoOf(r).quote !== false && photoImage(r, g, 1400)) || dz3Image(r, g, 'finished', 1400, 900)) + '" alt="3D view of the deck">' +
     '<div><div style="font-size:26px;font-weight:bold;line-height:1.1;margin-bottom:2mm">Deck plans</div><div style="font-size:15px;margin-bottom:4mm">' + esc(r.name) + (l ? '<br>' + esc(l.name) + (l.suburb ? ', ' + esc(l.suburb) : '') : '') + '</div>' +
@@ -3593,6 +3694,7 @@ function dzSet(d, key, val){
   if (key === 'ox' || key === 'oy' || key === 'levelName') { renderMain(); return; }
   touch(d);
   if (key === 'name') return;
+  if (key === 'sys') { levelsOf(d).forEach(x => { x.bearerPos = null; }); renderMain(); return; }
   if (key === 'kind') { if (val !== 'build' && (dzLayer === 'frame' || dzLayer === 'setout')) dzLayer = 'boards'; if (val === 'redeck' && !d.skips) d.skips = 1; renderMain(); return; }
   if (key === 'dir') { d.breaks = null; d.bearerPos = null; renderMain(); return; }
   if (key === 'fascia' || key === 'oil' || key === 'balustrade') { renderMain(); return; }
@@ -4729,6 +4831,7 @@ document.addEventListener('click', e => {
     case 'dzNewRedeck': dzNew('', 'redeck'); break;
     case 'dzLevel': designId = b.dataset.dz; dzSel = -1; dz3cam = null; renderMain(); break;
     case 'dzAddLevel': dzAddLevel(); break;
+    case 'dzHeight': { const d = curDesign(); if (!d) break; dzSet(d, 'height', b.dataset.h); renderMain(); break; }
     case 'dzSiteAdd': { const d = curDesign(); if (!d) break; siteAdd(d, b.dataset.k); touch(levelRoot(d)); renderMain(); break; }
     case 'dzSiteDel': { const d = curDesign(), r = d && levelRoot(d); if (!r || !r.site) break; r.site.splice(+b.dataset.i, 1); touch(r); renderMain(); break; }
     case 'dzOpenAdd': { const d = curDesign(); if (!d) break; const e = dzEdges(d).filter(x => x.house).sort((x, y) => y.len - x.len)[0]; if (!e) break;

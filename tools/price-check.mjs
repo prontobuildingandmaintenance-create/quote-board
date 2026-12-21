@@ -38,7 +38,23 @@ const SINGLE = {
   oil10: ['intergrain-ultradeck-timber-oil'],
   cutekCD50: ['cutek-extreme-cd50', '10 litres'],
   equisolE365: ['equisol-pro-e365', '10L'],
-  ultraprep: ['intergrain-ultraprep-timber-cleaner', 'Garden Safe']
+  ultraprep: ['intergrain-ultraprep-timber-cleaner', 'Garden Safe'],
+  cdPedExt: ['clickdeck-adjustable-pedestals', 'Adds 80mm'],
+  cdPostBase: ['clickdeck-aluminium-post-post-brackets', 'Post Base Bracket'],
+  cdPostTop: ['clickdeck-aluminium-post-post-brackets', 'Post Top Bracket'],
+  cdClip: ['clickdeck-decking-frame-fixings-connectors', 'Hold Down Clip'],
+  cdCorner: ['clickdeck-decking-frame-fixings-connectors', 'Corner Brackets'],
+  cdJoiner: ['clickdeck-decking-frame-fixings-connectors', 'Joiners for 55/110'],
+  cdHex: ['clickdeck-decking-frame-fixings-connectors', '20mm Hex Screw'],
+  cdAlufix: ['clickdeck-general-accessories', 'Alufix']
+};
+// lengths or sizes whose shop variant titles don't start with the size: [handle, {size in the file: start of the variant title}]
+const NAMED = {
+  h4x88: ['pine-h4-treated-5-4m-extreme-joist', {5.4: '88 x 44mm'}],
+  cd55: ['clickdeck-aluminium-joist-bearers-55mm-profile', {3.6: '3600mm', 4.8: '4800mm', 6.0: '6000mm'}],
+  cd110: ['clickdeck-aluminium-joist-bearers-110mm-profile', {3.6: '3600mm', 4.8: '4800mm', 6.0: '6000mm'}],
+  cdPost: ['clickdeck-aluminium-post-post-brackets', {6.0: 'Aluminium Post'}],
+  cdPed: ['clickdeck-adjustable-pedestals', {25: '10 - 25mm', 35: '24 - 35mm', 47: '33 - 47mm', 70: '45 - 70mm', 109: '67 - 109mm', 190: '95 - 190mm'}]
 };
 // priced by length or size: the variant title starts with the length ("3.6m") or size ("100mm")
 const MULTI = {
@@ -121,6 +137,22 @@ for (const [k, h] of Object.entries(MULTI)) {
     const size = +a.trim(), oldV = +b;
     const v = p.variants.find(x => parseFloat(x.title) === size);
     if (!v) { problems.push(`${nameOf(i)}, ${size}${unit}: the shop no longer lists this ${unit === 'mm' ? 'size' : 'length'}.`); continue; }
+    apply(k, i, size + unit, oldV, money(v.price), l => setEntry(l, size, money(v.price)));
+  }
+}
+
+for (const [k, [h, map]] of Object.entries(NAMED)) {
+  const i = lineOf(k); if (i < 0) continue;
+  const p = await product(h);
+  if (!p) { problems.push(`${nameOf(i)}: couldn't find it in the shop any more (${SHOP + h}).`); continue; }
+  const unit = /sizes:/.test(lines[i]) ? 'mm' : 'm';
+  const body = (lines[i].match(/(?:lengths|sizes):\{([^}]*)\}/) || [])[1] || '';
+  for (const e of body.split(',')) {
+    const [a, b] = e.split(':'); if (b == null) continue;
+    const size = +a.trim(), oldV = +b, vt = Object.entries(map).find(([s]) => +s === size);
+    if (!vt) continue;
+    const v = p.variants.find(x => x.title.toLowerCase().startsWith(vt[1].toLowerCase()));
+    if (!v) { problems.push(`${nameOf(i)}, ${size}${unit}: the shop no longer lists "${vt[1]}" (${SHOP + h}).`); continue; }
     apply(k, i, size + unit, oldV, money(v.price), l => setEntry(l, size, money(v.price)));
   }
 }
