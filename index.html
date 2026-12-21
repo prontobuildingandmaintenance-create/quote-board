@@ -1040,7 +1040,7 @@ const RULE_TEXT = {joistSpacing:'Joist spacing (mm)', joistSize:'Joist size', be
   waste:'Waste on boards sold by length (%)', wasteLm:'Waste on random length boards (%)', concreteBags:'Concrete bags per footing', rise:'Step rise (mm)', going:'Step going (mm)', oilCover:'Oil coverage (m² per litre per coat)', coats:'Coats of oil',
   cleanCover:'Restoration: deck cleaner coverage (m² per 10L tin)', screwsM2:'Restoration: screws per m² for a full re-screw', bearerPly:'Boards per bearer (2 = double, e.g. 2 x 90 x 45)', breakEvery:'Longest board run before a breaker board goes in (mm)', wallFix:'Wall plate: mungo spacing into the house (mm)', maxOverhang:'Most the joists can hang past the outside bearer (mm)', balPost:'Balustrade: most between posts (mm)'};
 const RATE_TEXT = {markup:'Markup on materials (%)', smallUnder:'Small deck is under this size (m²)', buildM2Small:'Build labour per m², small deck', buildM2:'Build labour per m², bigger deck', frameLm:'Picture frame labour per metre (0 = in the m² rate)', fasciaLm:'Fascia labour per metre (0 = in the m² rate)', stepLm:'Steps labour per metre of tread',
-  balustradeLm:'Balustrade per metre (supply and install)', redeckM2:'Re-deck: supply and install new boards on the existing frame, labour per m²', redeckDemoM2:'Re-deck: remove and dispose of old decking boards, per m²', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m² (for the usual number of coats)',
+  balustradeLm:'Balustrade per metre (supply and install)', redeckM2:'Re-deck: supply and install new boards on the existing frame, labour per m²', redeckDemoM2:'Re-deck: remove and dispose of old decking boards, per m²', demoM2:'Demolition per m²', skipBin:'Skip bin, each', oilM2:'Oiling labour per m², re-decks and restorations (new decks: in the build rate)',
   washM2:'Restoration: pressure wash and clean per m²', sandM2:'Restoration: sanding per m² (light weathering)', sandHeavyM2:'Restoration: sanding per m² (heavy, grey or cupped)',
   consumM2:'Restoration: sanding discs and consumables per m²', punchM2:'Restoration: punch nails and fix loose boards per m²', rescrewM2:'Restoration: re-screw the whole deck per m²',
   boardLm:'Restoration: replace damaged boards, labour per metre', stepResto:'Restoration: sand and oil steps, per step', railLm:'Restoration: sand and oil handrail or balustrade, per metre',
@@ -1456,7 +1456,7 @@ function dzCalc(d){
   if ((+d.height || 0) >= 1000 && !balM) warn.push('The deck is ' + mm(d.height) + 'mm high. Over 1m off the ground it needs a balustrade (1m high, gaps under 125mm) under the building code. Tick the sides under Steps, balustrade, demo.');
   lab('Demolition and removal', +d.demo || 0, RT.demoM2, 'm²');
   lab('Skip bin', +d.skips || 0, RT.skipBin, 'bins');
-  if (d.oil && bp.timber) lab('Oiling', Math.round(area * 10) / 10, RT.oilM2, 'm²');
+  // oiling a new deck is in the build rate per m² (decided 21 Dec 2026); only the oil itself is charged, in the materials
   d.extras.forEach(x => lab(x.desc || 'Extra', +x.qty || 0, +x.price || 0, ''));
 
   // ---- re-deck: new boards on the existing frame. Keep only the board materials, price the labour per m² ----
