@@ -1494,16 +1494,131 @@ function holePanel(d){
     '<div class="actions" style="margin:8px 0 0"><button type="button" class="btn small" data-act="dzAddHole">+ Add a cut-out by size</button>' +
     '<button type="button" class="btn small' + (dzHoleDraw ? ' primary' : '') + '" data-act="dzDrawHole">' + (dzHoleDraw ? 'Drag a box on the plan (tap here to cancel)' : 'Draw a cut-out on the plan') + '</button></div></section>';
 }
+/* ---------- surroundings: the house with its doors and windows, and the yard (pool, lawn, paving, garden beds, trees, shed, fences) ----------
+   Doors and windows belong to a house side of this level (d.openings). Yard things are stored once on level 1 (r.site),
+   in mm on level 1's plan, so they sit in the same place on every level, on the drawings and in 3D. */
+const SITE_KINDS = [['pool', 'Pool', 7000, 3500], ['lawn', 'Lawn', 6000, 5000], ['paving', 'Paving', 4000, 3000], ['garden', 'Garden bed', 4000, 900],
+  ['tree', 'Tree', 3500, 0], ['shed', 'Shed', 2400, 1800], ['fence', 'Fence', 8000, 0]];
+const OPEN_KINDS = [['slider', 'Sliding door', 2400], ['door', 'Door', 820], ['window', 'Window', 1500]];
+const siteName = it => it.name || (SITE_KINDS.find(k => k[0] === it.t) || ['', 'Item'])[1];
+function siteOf(d){ // level 1's yard things moved onto this level's plan
+  const r = levelRoot(d), o = levelOff(d);
+  return (r && Array.isArray(r.site) ? r.site : []).map((it, i) => Object.assign({}, it, {i: i, x: it.x - o[0], y: it.y - o[1]}));
+}
+function siteExt(it){ // the corners an item covers, for fitting the drawing round it
+  if (it.t === 'tree') { const r = it.w / 2; return [[it.x - r, it.y - r], [it.x + r, it.y + r]]; }
+  if (it.t === 'fence') return [[it.x, it.y], it.dir === 'v' ? [it.x, it.y + it.w] : [it.x + it.w, it.y]];
+  return [[it.x, it.y], [it.x + it.w, it.y + it.h]];
+}
+function openingsOf(d){ // doors and windows on sides that are still ticked as house
+  const E = dzEdges(d);
+  return (Array.isArray(d.openings) ? d.openings : []).map((o, i) => { const e = E[o.e]; if (!e || !e.house) return null;
+    const w = Math.min(+o.w || 0, e.len), at = Math.max(0, Math.min(e.len - w, +o.at || 0)); return w > 50 ? Object.assign({}, o, {i: i, edge: e, at: at, w: w}) : null; }).filter(Boolean);
+}
+// the yard, drawn under the deck. drag: each item can be picked up and moved
+function siteSvg(SI, fs, sw, drag){
+  const t = (x, y, s2) => '<text x="' + x + '" y="' + y + '" font-size="' + fs * 0.72 + '" text-anchor="middle" dominant-baseline="middle" fill="#4f5b55" font-style="italic" stroke="#fff" stroke-width="' + fs * 0.22 + '" paint-order="stroke" pointer-events="none">' + esc(s2) + '</text>';
+  const order = ['lawn', 'paving', 'garden', 'pool', 'shed', 'fence', 'tree'];
+  let s = '<defs><pattern id="pave" patternUnits="userSpaceOnUse" width="600" height="600"><rect width="600" height="600" fill="#e6e2da"/><path d="M0 0H600M0 0V600" stroke="#cdc7bb" stroke-width="' + sw * 1.2 + '"/></pattern>' +
+    '<pattern id="hatch" patternUnits="userSpaceOnUse" width="300" height="300" patternTransform="rotate(45)"><rect width="300" height="300" fill="#ece8e0"/><path d="M0 0V300" stroke="#cfc8bb" stroke-width="' + sw * 1.4 + '"/></pattern></defs>';
+  SI.slice().sort((a, b) => order.indexOf(a.t) - order.indexOf(b.t)).forEach(it => {
+    const da = drag ? ' data-si="' + it.i + '" style="cursor:move"' : '', nm = siteName(it);
+    if (it.t === 'tree') { const r = it.w / 2;
+      s += '<g' + da + '><circle cx="' + it.x + '" cy="' + it.y + '" r="' + r + '" fill="rgba(96,140,70,.42)" stroke="#5c7f3f" stroke-width="' + sw * 1.5 + '" stroke-dasharray="' + sw * 8 + ' ' + sw * 3 + '"/>' +
+        '<circle cx="' + it.x + '" cy="' + it.y + '" r="' + Math.max(90, r * 0.09) + '" fill="#7a5a3a"/></g>' + t(it.x, it.y + r * 0.45, nm); return; }
+    if (it.t === 'fence') { const x2 = it.dir === 'v' ? it.x : it.x + it.w, y2 = it.dir === 'v' ? it.y + it.w : it.y;
+      s += '<g' + da + '><line x1="' + it.x + '" y1="' + it.y + '" x2="' + x2 + '" y2="' + y2 + '" stroke="transparent" stroke-width="' + fs * 1.2 + '"/>' +
+        '<line x1="' + it.x + '" y1="' + it.y + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#8c7b62" stroke-width="' + sw * 3 + '"/>' +
+        '<line x1="' + it.x + '" y1="' + it.y + '" x2="' + x2 + '" y2="' + y2 + '" stroke="#8c7b62" stroke-width="' + sw * 9 + '" stroke-dasharray="' + sw * 3 + ' ' + 2400 + '"/></g>';
+      s += t((it.x + x2) / 2 + (it.dir === 'v' ? fs * 0.9 : 0), (it.y + y2) / 2 + (it.dir === 'v' ? 0 : -fs * 0.7), nm + ' ' + mm(it.w)); return; }
+    const R = 'x="' + it.x + '" y="' + it.y + '" width="' + it.w + '" height="' + it.h + '"';
+    if (it.t === 'pool') s += '<g' + da + '><rect x="' + (it.x - 200) + '" y="' + (it.y - 200) + '" width="' + (it.w + 400) + '" height="' + (it.h + 400) + '" rx="300" fill="#e7e2d6" stroke="#c9c2b2" stroke-width="' + sw + '"/>' +
+      '<rect ' + R + ' rx="220" fill="#8fd0ea" stroke="#4f9fc4" stroke-width="' + sw * 1.5 + '"/></g>';
+    else if (it.t === 'lawn') s += '<rect ' + R + da + ' rx="120" fill="#d6e8c2" stroke="#a9c48c" stroke-width="' + sw + '"/>';
+    else if (it.t === 'paving') s += '<rect ' + R + da + ' fill="url(#pave)" stroke="#bdb6a8" stroke-width="' + sw + '"/>';
+    else if (it.t === 'garden') s += '<rect ' + R + da + ' rx="80" fill="#bcd59f" stroke="#7d9d5e" stroke-width="' + sw * 1.2 + '" stroke-dasharray="' + sw * 6 + ' ' + sw * 3 + '"/>';
+    else if (it.t === 'shed') s += '<rect ' + R + da + ' fill="url(#hatch)" stroke="#7d6e58" stroke-width="' + sw * 2 + '"/>';
+    s += t(it.x + it.w / 2, it.y + it.h / 2, nm);
+  });
+  return s;
+}
+// the house beyond each house side: a hatched band, with the doors and windows on the wall line
+function houseSvg(d, fs, sw, depth, top){
+  const E = dzEdges(d); let s = '';
+  E.filter(e => e.house).forEach(e => {
+    if (top) return; const o = e.out, q = [e.a, e.b, [e.b[0] + o[0] * depth, e.b[1] + o[1] * depth], [e.a[0] + o[0] * depth, e.a[1] + o[1] * depth]];
+    s += '<polygon points="' + q.map(p => p.join(',')).join(' ') + '" fill="url(#hatchH)" pointer-events="none"/>';
+    const m = [(e.a[0] + e.b[0]) / 2 + o[0] * Math.max(depth * 0.8, fs * 3.6), (e.a[1] + e.b[1]) / 2 + o[1] * Math.max(depth * 0.8, fs * 3.6)]; let ang = Math.atan2(e.b[1] - e.a[1], e.b[0] - e.a[0]) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
+    s += '<text x="' + m[0] + '" y="' + m[1] + '" font-size="' + fs * 0.8 + '" text-anchor="middle" dominant-baseline="middle" fill="#8a8579" font-weight="bold" letter-spacing="' + fs * 0.25 + '" pointer-events="none" transform="rotate(' + ang.toFixed(1) + ' ' + m[0] + ' ' + m[1] + ')">HOUSE</text>';
+  });
+  if (!top) return '<defs><pattern id="hatchH" patternUnits="userSpaceOnUse" width="260" height="260" patternTransform="rotate(45)"><rect width="260" height="260" fill="#eeebe5"/><path d="M0 0V260" stroke="#d6d0c4" stroke-width="' + sw * 1.4 + '"/></pattern></defs>' + s;
+  openingsOf(d).forEach(op => { const e = op.edge, u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len], o = e.out;
+    const P = tt => [e.a[0] + u[0] * tt, e.a[1] + u[1] * tt], a = P(op.at), b = P(op.at + op.w), th = Math.max(70, sw * 9);
+    const box = (dd0, dd1, fill, extra) => '<polygon points="' + [[a, dd0], [b, dd0], [b, dd1], [a, dd1]].map(([p, dd]) => (p[0] + o[0] * dd) + ',' + (p[1] + o[1] * dd)).join(' ') + '" fill="' + fill + '"' + (extra || '') + '/>';
+    if (op.t === 'window') s += box(0, th * 1.6, '#d5ebf3', ' stroke="#4f8fae" stroke-width="' + sw + '"') + '<line x1="' + (a[0] + o[0] * th * 0.8) + '" y1="' + (a[1] + o[1] * th * 0.8) + '" x2="' + (b[0] + o[0] * th * 0.8) + '" y2="' + (b[1] + o[1] * th * 0.8) + '" stroke="#4f8fae" stroke-width="' + sw + '"/>';
+    else if (op.t === 'slider') { s += box(0, th * 1.6, '#fff', ' stroke="#1c2420" stroke-width="' + sw + '"');
+      const mid = P(op.at + op.w / 2); s += '<line x1="' + a[0] + '" y1="' + a[1] + '" x2="' + (mid[0] + u[0] * op.w * 0.06) + '" y2="' + (mid[1] + u[1] * op.w * 0.06) + '" stroke="#1c2420" stroke-width="' + sw * 2 + '"/>' +
+        '<line x1="' + (mid[0] - u[0] * op.w * 0.06 + o[0] * th) + '" y1="' + (mid[1] - u[1] * op.w * 0.06 + o[1] * th) + '" x2="' + (b[0] + o[0] * th) + '" y2="' + (b[1] + o[1] * th) + '" stroke="#1c2420" stroke-width="' + sw * 2 + '"/>'; }
+    else { s += box(0, th * 1.6, '#fff', ''); const r = op.w; // a hinged door swinging out onto the deck
+      s += '<path d="M' + a[0] + ' ' + a[1] + ' L' + (a[0] - o[0] * r) + ' ' + (a[1] - o[1] * r) + ' A' + r + ' ' + r + ' 0 0 ' + (((-o[0]) * u[1] - (-o[1]) * u[0]) > 0 ? 0 : 1) + ' ' + b[0] + ' ' + b[1] + '" fill="none" stroke="#1c2420" stroke-width="' + sw * 1.2 + '" stroke-dasharray="' + sw * 5 + ' ' + sw * 3 + '"/>'; }
+    const m = P(op.at + op.w / 2), lp = [m[0] + o[0] * fs * 2.4, m[1] + o[1] * fs * 2.4]; let ang = Math.atan2(u[1], u[0]) * 180 / Math.PI; if (ang > 90) ang -= 180; if (ang <= -90) ang += 180;
+    s += '<text x="' + lp[0] + '" y="' + lp[1] + '" font-size="' + fs * 0.6 + '" text-anchor="middle" dominant-baseline="middle" fill="#1c2420" stroke="#eeebe5" stroke-width="' + fs * 0.25 + '" paint-order="stroke" transform="rotate(' + ang.toFixed(1) + ' ' + lp[0] + ' ' + lp[1] + ')">' + esc((OPEN_KINDS.find(k => k[0] === op.t) || ['', 'Opening'])[1] + ' ' + mm(op.w)) + '</text>';
+  });
+  return s;
+}
+function sitePanel(d){
+  const B = bbox(d.pts), E = dzEdges(d), HE = E.filter(e => e.house), lab = (l, h) => '<label>' + l + h + '</label>';
+  const num = (a, i, k, v, st) => '<input type="number" data-' + a + '="' + i + ':' + k + '" value="' + Math.round(v) + '" step="' + (st || 10) + '">';
+  const ops = Array.isArray(d.openings) ? d.openings : [], SI = siteOf(d);
+  let h = '<section class="panel"><h2>Surroundings</h2><p class="sub">Show the house and the yard so the client can picture it: doors and windows, the pool, lawn, paving, garden beds, trees, a shed or the fence. ' +
+    'Type where each one goes, measured from the deck\'s top left corner (minus goes left or up), or drag it on the Shape or Boards plan. They don\'t change the price.</p>';
+  if (HE.length) h += ops.map((op, i) => '<div class="rowin"><div class="grid3">' +
+      lab('Door or window', '<select data-dzopen="' + i + ':t">' + OPEN_KINDS.map(k => '<option value="' + k[0] + '"' + (op.t === k[0] ? ' selected' : '') + '>' + k[1] + '</option>').join('') + '</select>') +
+      lab('On the house side', '<select data-dzopen="' + i + ':e">' + E.filter(e => e.house || e.i === op.e).map(e => '<option value="' + e.i + '"' + (e.i === +op.e ? ' selected' : '') + '>Side ' + (e.i + 1) + (e.house ? '' : ' (not house)') + '</option>').join('') + '</select>') +
+      lab('Width (mm)', num('dzopen', i, 'w', op.w)) + lab('From the start of that side (mm)', num('dzopen', i, 'at', op.at)) +
+      '<div style="align-self:end"><button type="button" class="btn small danger" data-act="dzOpenDel" data-i="' + i + '">Remove</button></div></div></div>').join('');
+  h += SI.map(it => '<div class="rowin"><div class="grid3">' + lab('Name', '<input data-dzsite="' + it.i + ':name" value="' + esc(siteName(it)) + '">') +
+      (it.t === 'tree' ? lab('Spread (mm)', num('dzsite', it.i, 'w', it.w, 100)) + lab('Centre from the deck\'s left (mm)', num('dzsite', it.i, 'x', it.x - B.x0, 50)) + lab('Centre from the deck\'s top (mm)', num('dzsite', it.i, 'y', it.y - B.y0, 50)) :
+       it.t === 'fence' ? lab('Length (mm)', num('dzsite', it.i, 'w', it.w, 100)) + lab('Runs', '<select data-dzsite="' + it.i + ':dir"><option value="h"' + (it.dir !== 'v' ? ' selected' : '') + '>Across the page</option><option value="v"' + (it.dir === 'v' ? ' selected' : '') + '>Up and down the page</option></select>') +
+         lab('Starts from the deck\'s left (mm)', num('dzsite', it.i, 'x', it.x - B.x0, 50)) + lab('Starts from the deck\'s top (mm)', num('dzsite', it.i, 'y', it.y - B.y0, 50)) :
+       lab('Width, across (mm)', num('dzsite', it.i, 'w', it.w, 100)) + lab('Length, down (mm)', num('dzsite', it.i, 'h', it.h, 100)) + lab('From the deck\'s left (mm)', num('dzsite', it.i, 'x', it.x - B.x0, 50)) + lab('From the deck\'s top (mm)', num('dzsite', it.i, 'y', it.y - B.y0, 50))) +
+      '<div style="align-self:end"><button type="button" class="btn small danger" data-act="dzSiteDel" data-i="' + it.i + '">Remove</button></div></div></div>').join('');
+  h += '<div class="actions" style="margin:8px 0 0">' + (HE.length ? OPEN_KINDS.map(k => '<button type="button" class="btn small" data-act="dzOpenAdd" data-k="' + k[0] + '">+ ' + k[1] + '</button>').join('') : '') +
+    SITE_KINDS.map(k => '<button type="button" class="btn small" data-act="dzSiteAdd" data-k="' + k[0] + '">+ ' + k[1] + '</button>').join('') + '</div>' +
+    (HE.length ? '' : '<p class="meta" style="margin:6px 0 0">Tick a side as House under Shape to add doors and windows.</p>') + '</section>';
+  return h;
+}
+function siteKeyHtml(d){
+  const ops = openingsOf(d), SI = siteOf(d), sz = it => it.t === 'tree' ? mm(it.w) + ' spread' : it.t === 'fence' ? mm(it.w) + ' long' : mm(it.w) + ' x ' + mm(it.h);
+  return '<table class="tight"><tbody>' + ops.map(op => '<tr><th>' + esc((OPEN_KINDS.find(k => k[0] === op.t) || ['', 'Opening'])[1]) + '</th><td>' + mm(op.w) + ' wide, side ' + (op.edge.i + 1) + '</td></tr>').join('') +
+    SI.map(it => '<tr><th>' + esc(siteName(it)) + '</th><td>' + sz(it) + '</td></tr>').join('') + '</tbody></table>';
+}
+// a new yard thing goes in front of the deck (or to the side for a tree), clear of what's already there
+function siteAdd(d, k){
+  const r = levelRoot(d), off = levelOff(d), B = bbox(d.pts), K = SITE_KINDS.find(x => x[0] === k); if (!K) return;
+  r.site = Array.isArray(r.site) ? r.site : [];
+  const n = r.site.filter(x => x.t === k).length, below = B.y1 + 1200 + n * 600;
+  let it;
+  if (k === 'tree') it = {t: k, w: K[2], x: B.x1 + 2200, y: B.y0 + 1500 + n * 3000};
+  else if (k === 'fence') it = {t: k, w: Math.max(K[2], Math.round(B.w / 100) * 100 + 4000), dir: 'h', x: B.x0 - 2000, y: B.y1 + 5000 + n * 1000};
+  else { const w = Math.min(K[2], Math.max(1500, B.w)); it = {t: k, w: w, h: K[3], x: Math.round((B.x0 + B.w / 2 - w / 2) / 50) * 50 + n * 400, y: below}; }
+  it.x += off[0]; it.y += off[1]; r.site.push(it);
+}
 function planSvg(d, g, o){
+  const SI = o.site === false ? [] : siteOf(d);
   const SP = stepPlaces(d), B = bbox(d.pts.concat(...(o.ghosts || []).map(x => x.pts))), size = Math.max(B.w, B.h, 2000), pad = size * 0.14 + 300 + Math.max(0, ...SP.map(st => st.n * st.going));
-  const fs = size / (o.print ? 40 : 30), sw = size / 900;
-  const vb = [B.x0 - pad, B.y0 - pad, B.w + pad * 2, B.h + pad * 2];
+  const fs = size / (o.print ? 40 : 30), sw = size / 900; // text and lines sized to the deck; the yard just widens the view
+  const BV = bbox([[B.x0 - pad, B.y0 - pad], [B.x1 + pad, B.y1 + pad]].concat(...SI.map(it => siteExt(it).map((p, k) => [p[0] + (k ? 1 : -1) * fs * 1.5, p[1] + (k ? 1 : -1) * fs * 1.5]))));
+  const vb = (dzSDrag && dzSDrag.vb && !o.print) ? dzSDrag.vb : [BV.x0, BV.y0, BV.w, BV.h]; // hold the view still while something is dragged
   const pts = d.pts.map(p => p.join(',')).join(' ');
   const t = (x, y, s, extra) => '<text x="' + x + '" y="' + y + '" font-size="' + fs + '" text-anchor="middle" dominant-baseline="middle"' + (extra || '') + '>' + esc(s) + '</text>';
   let s = '<svg class="plansvg" id="dzSvg" viewBox="' + vb.join(' ') + '" xmlns="http://www.w3.org/2000/svg" font-family="Arial, sans-serif">';
   (o.ghosts || []).forEach(gh => { const gb = bbox(gh.pts);
     s += '<polygon points="' + gh.pts.map(p => p.join(',')).join(' ') + '" fill="#f3f1ec" stroke="#9aa39d" stroke-width="' + sw * 2 + '" stroke-dasharray="' + sw * 10 + ' ' + sw * 6 + '"/>' +
       t(gb.x0 + gb.w / 2, gb.y0 + gb.h / 2, gh.label, ' fill="#8a958f" font-size="' + fs * 0.7 + '"'); });
+  const hDepth = Math.min(1600, pad * 0.75);
+  const vs = Math.max(BV.w, BV.h); // yard labels and lines grow with the whole view so they still read when the yard is big
+  s += houseSvg(d, fs, sw, hDepth, false) + siteSvg(SI, Math.max(fs, vs / 48), Math.max(sw, vs / 1300), o.handles || o.siteDrag);
   const col = o.boards ? g.bp.col : '#eef2ec';
   s += '<polygon points="' + pts + '" fill="' + (o.boards ? shadeHex(col, 0.42) : col) + '"/>'; // with boards on top, this shows as the dark gaps between them
   if (o.boards) {
@@ -1633,6 +1748,7 @@ function planSvg(d, g, o){
       s += t(mx, my, mm(len) + (house ? ' (house)' : ''), ' fill="#1c2420"');
     }
   });
+  s += houseSvg(d, fs, sw, hDepth, true); // doors and windows on top of the wall line
   const noteY = B.y1 + Math.max(pad * 0.62, fs * 3.2 + Math.max(0, ...SP.filter(st => st.out[1] > 0.7).map(st => st.n * st.going + fs * 0.6)));
   if (o.frame && !o.print) s += t(B.x0 + B.w / 2, noteY, 'Joists ' + g.jSize + ' @ ' + mm(g.jGap) + ' max · Bearers ' + g.bLabel + (g.draw.breakers.length ? ' · Red: doubled joists under breakers' : ''), ' fill="#2a64a8"');
   if (o.boards && !o.frame) s += t(B.x0 + B.w / 2, noteY, 'Boards run ' + (d.dir === 'v' ? 'up and down the page' : 'across the page'), ' fill="#5f6b65"');
@@ -1982,7 +2098,7 @@ function dzScene(d, g, mode){
       prism([[p[0] + dir[0] * d0, p[1] + dir[1] * d0], [q[0] + dir[0] * d0, q[1] + dir[1] * d0], [q[0] + dir[0] * d1, q[1] + dir[1] * d1], [p[0] + dir[0] * d1, p[1] + dir[1] * d1]], z0, z1, col, grp, o);
     }
   };
-  const B = bbox(d.pts), big = Math.max(B.w, B.h) * 1.6 + 4000, E = dzEdges(d);
+  const B = bbox(d.parentId ? d.pts : d.pts.concat(...siteOf(d).map(siteExt))), big = Math.max(B.w, B.h) * 1.6 + 4000, E = dzEdges(d); // the ground reaches past the yard things too
   // ground, the shade under the deck, then the sun's shadow of the deck and steps (drawn see-through so the grass shows)
   const photo = mode === 'photo'; // on the client's photo: their real yard and house take the place of the grass and wall
   if (!photo) face([[B.x0 - big, -(B.y0 - big), 0], [B.x1 + big, -(B.y0 - big), 0], [B.x1 + big, -(B.y1 + big), 0], [B.x0 - big, -(B.y1 + big), 0]], [0, 0, 1], '#9dbb7c', -1, {flat: 1, both: 1});
@@ -1998,15 +2114,37 @@ function dzScene(d, g, mode){
   // house walls, with a sliding door onto the deck on the longest wall
   const HW = photo ? [] : E.filter(e => e.house);
   HW.forEach(e => strip(e, e.out, 0, 260, 0, h + 2700, '#e9e3d6', 'wall', 900, {wall: e}));
-  const dw = HW.slice().sort((x, y) => y.len - x.len)[0];
-  if (dw && dw.len >= 2200) {
-    const w = Math.min(2400, dw.len - 600), t0 = (dw.len - w) / 2, u = [(dw.b[0] - dw.a[0]) / dw.len, (dw.b[1] - dw.a[1]) / dw.len];
-    const at = (tt, z) => [dw.a[0] + u[0] * tt + dw.inn[0] * 3, -(dw.a[1] + u[1] * tt + dw.inn[1] * 3), z], n = [dw.inn[0], -dw.inn[1], 0];
-    const pane = (a, b, z0, z1, col, o) => face([at(a, z0), at(b, z0), at(b, z1), at(a, z1)], n, col, 'wall', Object.assign({wall: dw, door: 1}, o));
-    pane(t0, t0 + w, h, h + 2100, '#e6e2d8', {});                              // frame
-    pane(t0 + 40, t0 + w / 2 - 15, h + 40, h + 2060, '#5d6e78', {pane: 1});     // two glass leaves
-    pane(t0 + w / 2 + 15, t0 + w - 40, h + 40, h + 2060, '#5d6e78', {pane: 1});
-  }
+  // doors and windows as placed under Surroundings; with none placed, a sliding door in the middle of the longest wall
+  const OP = photo ? [] : openingsOf(d), dw = HW.slice().sort((x, y) => y.len - x.len)[0];
+  const opening = (e, t0, w, kind) => {
+    const u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len];
+    const at = (tt, z) => [e.a[0] + u[0] * tt + e.inn[0] * 3, -(e.a[1] + u[1] * tt + e.inn[1] * 3), z], n = [e.inn[0], -e.inn[1], 0];
+    const pane = (a, b, z0, z1, col, o) => face([at(a, z0), at(b, z0), at(b, z1), at(a, z1)], n, col, 'wall', Object.assign({wall: e, door: 1}, o));
+    const z0 = kind === 'window' ? h + 900 : h, z1 = h + 2100;
+    pane(t0, t0 + w, z0, z1, '#e6e2d8', {});                                         // frame
+    if (kind === 'door') pane(t0 + 40, t0 + w - 40, z0 + 10, z1 - 40, '#8a6f55', {pane: 1, solid: 1}); // a solid door
+    else if (kind === 'window' || w < 1400) pane(t0 + 40, t0 + w - 40, z0 + 40, z1 - 40, '#5d6e78', {pane: 1});
+    else { pane(t0 + 40, t0 + w / 2 - 15, z0 + 40, z1 - 40, '#5d6e78', {pane: 1}); pane(t0 + w / 2 + 15, t0 + w - 40, z0 + 40, z1 - 40, '#5d6e78', {pane: 1}); } // two glass leaves
+  };
+  if (OP.length) OP.forEach(op => opening(op.edge, op.at, op.w, op.t === 'slider' ? 'slider' : op.t));
+  else if (dw && dw.len >= 2200 && !(Array.isArray(d.openings) && d.openings.length)) { const w = Math.min(2400, dw.len - 600); opening(dw, (dw.len - w) / 2, w, 'slider'); }
+  // the yard: flat things on the ground first, then the shed, fence and trees standing up. Drawn once, with level 1.
+  if (!photo && !d.parentId) siteOf(d).forEach(it => {
+    const flat = (x0, y0, x1, y1, z, col, gp) => face([[x0, -y0, z], [x1, -y0, z], [x1, -y1, z], [x0, -y1, z]], [0, 0, 1], col, gp, {flat: 1, both: 1});
+    if (it.t === 'lawn') flat(it.x, it.y, it.x + it.w, it.y + it.h, 1, '#a9cc82', -0.6);
+    else if (it.t === 'paving') flat(it.x, it.y, it.x + it.w, it.y + it.h, 1, '#d9d4c8', -0.6);
+    else if (it.t === 'garden') { flat(it.x, it.y, it.x + it.w, it.y + it.h, 1, '#6e5a44', -0.6); for (let x = it.x + 300; x < it.x + it.w - 150; x += 600) prism([[x - 160, it.y + it.h / 2 - 160], [x + 160, it.y + it.h / 2 - 160], [x + 160, it.y + it.h / 2 + 160], [x - 160, it.y + it.h / 2 + 160]], 0, 420, '#5c8f43', 2); }
+    else if (it.t === 'pool') { flat(it.x - 200, it.y - 200, it.x + it.w + 200, it.y + it.h + 200, 1, '#e7e2d6', -0.6); flat(it.x, it.y, it.x + it.w, it.y + it.h, 2, '#5fb7dc', -0.55); }
+    else if (it.t === 'shed') prism([[it.x, it.y], [it.x + it.w, it.y], [it.x + it.w, it.y + it.h], [it.x, it.y + it.h]], 0, 2200, '#d7d0c2', 2, {top: '#8f8a80'});
+    else if (it.t === 'fence') { const e = it.dir === 'v' ? {a: [it.x, it.y], b: [it.x, it.y + it.w], len: it.w} : {a: [it.x, it.y], b: [it.x + it.w, it.y], len: it.w};
+      strip(e, it.dir === 'v' ? [1, 0] : [0, 1], -15, 15, 0, 1800, '#a68d6a', 2, 1200); }
+    else if (it.t === 'tree') { const r = it.w / 2, oct = (rr, z0, z1, col) => { const P = []; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + Math.PI / 8; P.push([it.x + rr * Math.cos(a), -(it.y + rr * Math.sin(a))]); }
+        face(P.map(p => [p[0], p[1], z1]), [0, 0, 1], col, 2); for (let k = 0; k < 8; k++) { const p = P[k], q = P[(k + 1) % 8], a = (k + 0.5) * Math.PI / 4 + Math.PI / 8;
+          face([[p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]], [Math.cos(a), -Math.sin(a), 0], col, 2); } };
+      prism([[it.x - 90, it.y - 90], [it.x + 90, it.y - 90], [it.x + 90, it.y + 90], [it.x - 90, it.y + 90]], 0, 2000, '#7a5a3a', 2);
+      oct(r, 2000, 2000 + r * 0.9, '#5f9145'); oct(r * 0.62, 2000 + r * 0.9, 2000 + r * 1.5, '#6da04f');
+      face([[it.x - r + SHADOW[0] * 2600, -(it.y - r) + SHADOW[1] * 2600, 3], [it.x + r + SHADOW[0] * 2600, -(it.y - r) + SHADOW[1] * 2600, 3], [it.x + r + SHADOW[0] * 2600, -(it.y + r) + SHADOW[1] * 2600, 3], [it.x - r + SHADOW[0] * 2600, -(it.y + r) + SHADOW[1] * 2600, 3]], [0, 0, 1], mode === 'evening' ? 'rgba(0,0,0,0)' : 'rgba(28,48,20,0.22)', 0.1, {flat: 1, both: 1}); }
+  });
   // footings, posts, bearers, joists
   g.draw.foot.forEach(f => {
     prism([[f[0] - 160, f[1] - 160], [f[0] + 160, f[1] - 160], [f[0] + 160, f[1] + 160], [f[0] - 160, f[1] + 160]], 0, 25, '#a9a9a4', 1);
@@ -2160,8 +2298,8 @@ function dzRender3d(canvas, d, g, cam, mode){
     else if (col.indexOf('rgb(') === 0 && !f.flat) { // board colours: tops stay as picked, sides fall into shade, everything dims at night
       const dl = (f.n[0] * light[0] + f.n[1] * light[1] + f.n[2] * light[2]) / ll, k = Math.min(1.05, (0.62 + 0.42 * Math.max(0, dl)) / 0.914) * (eve ? 0.42 : 1);
       col = 'rgb(' + col.slice(4, -1).split(',').map(x => Math.min(255, Math.round(x * k))).join(',') + ')'; }
-    if (eve && (f.lamp || f.pane)) col = f.lamp ? '#fff4d2' : '#e9b866';
-    out.push({pts: pts, grp: grp, depth: depth, col: col, board: f.board, glass: f.glass, glow: eve && (f.lamp || f.pane) ? (f.lamp ? 1 : 2) : 0});
+    if (eve && (f.lamp || (f.pane && !f.solid))) col = f.lamp ? '#fff4d2' : '#e9b866';
+    out.push({pts: pts, grp: grp, depth: depth, col: col, board: f.board, glass: f.glass, glow: eve && (f.lamp || (f.pane && !f.solid)) ? (f.lamp ? 1 : 2) : 0});
   });
   out.sort((a, b) => a.grp - b.grp || b.depth - a.depth);
   const sky = ctx.createLinearGradient(0, 0, 0, Ht);
@@ -2759,7 +2897,7 @@ function renderDesign(){
       '<div class="actions" style="margin:8px 0 0">' + (dzSel >= 0 && d.pts.length > 3 ? '<button type="button" class="btn small" data-act="dzDelCorner">Remove selected corner</button>' : '') +
         '<button type="button" class="btn small" data-act="dzRedraw">Start again on a blank page</button></div>') +
       '<div class="grid2" style="margin-top:10px">' + f('North arrow on the drawings', '<select data-dz="north">' + opt(d.north == null ? '' : String(d.north), [['','No north arrow'],['0','North is up the page'],['45','North is up and right'],['90','North is to the right'],['135','North is down and right'],['180','North is down the page'],['225','North is down and left'],['270','North is to the left'],['315','North is up and left']]) + '</select>') + '</div></section>' +
-    (d.drawing ? '' : holePanel(d)) +
+    (d.drawing ? '' : holePanel(d) + sitePanel(d)) +
     (resto ?
     '<section class="panel"><h2>Existing deck</h2>' + f('Boards (used for any replacement boards and the 3D colour)', '<select data-dz="board">' + opt(d.board, boards) + '</select>') +
       '<div class="grid2">' + f('Boards run', '<select data-dz="dir">' + opt(d.dir, [['h','Across the plan'],['v','Up and down the plan']]) + '</select>') + f('Deck height (mm, for the 3D view)', num('height', d.height, 10)) + '</div>' +
@@ -2936,7 +3074,7 @@ function dzRefresh(){
     plan.innerHTML = planSvg(d, g, {dims: true, handles: true, ghosts: ghosts});
   }
   else if (plan && dzLayer === 'setout') plan.innerHTML = setoutSvg(d, g) + setoutTable(d, g);
-  else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', dims: true, handles: dzLayer === 'shape', drag: dzLayer === 'frame'});
+  else if (plan) plan.innerHTML = planSvg(d, g, {boards: dzLayer === 'boards', frame: dzLayer === 'frame', site: dzLayer !== 'frame', siteDrag: dzLayer === 'boards', dims: true, handles: dzLayer === 'shape', drag: dzLayer === 'frame'});
   const hint = $('#dzHint'); if (hint) hint.textContent = dzLayer === 'shape' ? 'Drag a corner to move it. Tap + to add a corner. Tap a corner, then Remove selected corner, to take it away.' : dzLayer === 'frame' ? 'Blue dashed: joists. Brown: bearers. Squares: footings.' : dzLayer === 'setout' ? 'Red lines are string lines through each row of stirrups. Spacings are to stirrup centres.' : dzLayer === 'steps' ? 'Side view of each set of steps: every rise and going, the stringers and a check against the building code.' : dzLayer === '3d' ? 'Drag to spin it round. Scroll or pinch to zoom. Changes on the right show straight away.' : '';
   const q = $('#dzQty'); if (q) { const A = dzCalcAll(d);
     q.innerHTML = dzQty(d, (A.multi || optionalItems(d).length) ? Object.assign({}, g, {lines: A.lines, labour: A.labour, matInc: A.matInc, matEx: A.matEx, matSell: A.matSell, labEx: A.labEx, subEx: A.subEx, total: A.total, warn: A.warn, area: A.area,
@@ -3270,14 +3408,15 @@ function siteSheets(d, g){
     '<tr><th>Footings</th><td>' + g.footCount + ' footings, ' + g.stirrup + ', ' + R.concreteBags + ' bags of concrete each, at ' + mm(R.postSpacing) + 'mm max along each bearer</td></tr>' +
     '<tr><th>Fixings</th><td>Triple grip every joist to bearer, joist tape on all joists</td></tr></tbody></table>';
   const S = [], add = (t, main, side, opt) => S.push([t, sheetPage(t, d, main, side, opt)]);
-  add('Framing plan', planSvg(d, g, {frame: true, dims: true, print: true}), sched, {fit: true});
+  if (!d.parentId && siteOf(d).length) add('Site plan', planSvg(d, g, {boards: true, dims: true, print: true}), '<p>The deck in its surroundings: the house with its doors and windows, and the yard as measured on site. Yard sizes are a guide only, not a survey.</p>' + siteKeyHtml(d), {fit: true});
+  add('Framing plan', planSvg(d, g, {frame: true, dims: true, print: true, site: false}), sched, {fit: true});
   if (g.footCount) add('Footing set-out plan', setoutSvg(d, g, {print: true}), setoutTable(d, g), {fit: true});
   const EV = elevationsSvg(d, g), SC = sectionSvg(d, g);
   add('Elevations', EV.svg, EV.key, {fit: true});
   add('Typical sections', SC.svg, SC.key, {fit: true});
   if (stepPlaces(d).length) add('Step layout', stepsHtml(d, g, {print: true}), '', {flow: true});
   if (g.cuts && g.cuts.length) add('Cutting list: joists and bearers', cutListHtml(g, true), '', {flow: true, cols: true});
-  add('Board layout', planSvg(d, g, {boards: true, dims: true, print: true}), boardsInfoHtml(d, g), {fit: true});
+  add('Board layout', planSvg(d, g, {boards: true, dims: true, print: true, site: false}), boardsInfoHtml(d, g), {fit: true});
   add('3D views', '<div class="two3" style="width:100%"><figure><img class="r3" src="' + dz3Image(d, g, 'frame', 1400, 900) + '" alt="3D frame"><figcaption>Frame, footings and steps</figcaption></figure>' +
     '<figure><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure></div>');
   return S;
@@ -3358,7 +3497,7 @@ function dzPrint(kind, dIn, sink){
     if (+d.skips) steps.push(d.skips + ' skip bin' + pl(+d.skips) + ' booked.');
     d.extras.forEach(x => { if (x.desc) steps.push(x.desc + (x.qty ? ' (' + x.qty + ')' : '') + '.'); });
     openSheet('Restoration job sheet: ' + d.name,
-      sheetPage('Restoration job sheet', d, planSvg(d, g, {boards: true, dims: true, print: true}),
+      sheetPage('Restoration job sheet', d, planSvg(d, g, {boards: true, dims: true, print: true, site: false}),
         '<table><tbody><tr><th>Deck</th><td>' + m2(g.area) + ' m², ' + esc(g.bp.name) + ', condition: ' + (rs.cond === 'heavy' ? 'heavy weathering' : 'light weathering') + '</td></tr></tbody></table>' +
         '<h2>Work, in order</h2><ol>' + steps.map(s => '<li>' + esc(s) + '</li>').join('') + '</ol><p class="meta">Mark any boards to replace on the plan.</p>', {fit: true}));
     return;
@@ -3366,7 +3505,7 @@ function dzPrint(kind, dIn, sink){
   if (kind === 'site') {
     if (d.kind === 'redeck') {
       openSheet('Job sheet: ' + d.name,
-        sheetPage('Re-deck: board layout', d, planSvg(d, g, {boards: true, dims: true, print: true}), '<p>' + esc(overviewText(d, g)) + '</p>' + boardsInfoHtml(d, g) +
+        sheetPage('Re-deck: board layout', d, planSvg(d, g, {boards: true, dims: true, print: true, site: false}), '<p>' + esc(overviewText(d, g)) + '</p>' + boardsInfoHtml(d, g) +
           '<p class="meta">Once the old boards are up, check every joist and mark any rotten or damaged framing on the plan before laying.' + (g.draw.breakers.length ? ' Breaker boards need a joist under each side: add one where the frame has none.' : '') + '</p>', {fit: true}) +
         sheetPage('3D view', d, '<figure style="margin:0;width:100%"><img class="r3" src="' + dz3Image(d, g, 'finished', 1400, 900) + '" alt="3D finished deck"><figcaption>Finished deck</figcaption></figure>'));
       return;
@@ -4340,7 +4479,7 @@ function scheduleSync(ms){
 // never swap the data out from under an open form
 function editing(){
   const a = document.activeElement;
-  return modalOpen() || dzDrag || dzHDrag || !!(a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type));
+  return modalOpen() || dzDrag || dzHDrag || dzSDrag || !!(a && $('#main').contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !/^(checkbox|radio)$/.test(a.type));
 }
 async function sync(){
   if (!signedIn()) return;
@@ -4590,6 +4729,12 @@ document.addEventListener('click', e => {
     case 'dzNewRedeck': dzNew('', 'redeck'); break;
     case 'dzLevel': designId = b.dataset.dz; dzSel = -1; dz3cam = null; renderMain(); break;
     case 'dzAddLevel': dzAddLevel(); break;
+    case 'dzSiteAdd': { const d = curDesign(); if (!d) break; siteAdd(d, b.dataset.k); touch(levelRoot(d)); renderMain(); break; }
+    case 'dzSiteDel': { const d = curDesign(), r = d && levelRoot(d); if (!r || !r.site) break; r.site.splice(+b.dataset.i, 1); touch(r); renderMain(); break; }
+    case 'dzOpenAdd': { const d = curDesign(); if (!d) break; const e = dzEdges(d).filter(x => x.house).sort((x, y) => y.len - x.len)[0]; if (!e) break;
+      const K = OPEN_KINDS.find(x => x[0] === b.dataset.k), w = Math.min(K[2], e.len), others = (d.openings || []).filter(o => +o.e === e.i).length;
+      d.openings = (d.openings || []).concat([{t: K[0], e: e.i, w: w, at: Math.round(Math.max(0, Math.min(e.len - w, (e.len - w) / 2 + others * (w + 600))) / 10) * 10}]); touch(d); renderMain(); break; }
+    case 'dzOpenDel': { const d = curDesign(); if (!d || !d.openings) break; d.openings.splice(+b.dataset.i, 1); touch(d); renderMain(); break; }
     case 'dzUndo': histGo(-1); break;
     case 'dzRedo': histGo(1); break;
     case 'dzLvlPlace': { const d = curDesign(); if (!d || !d.parentId) break; levelPlace(d, b.dataset.where); touch(d); renderMain(); break; }
@@ -4727,6 +4872,21 @@ document.addEventListener('change', e => {
     if (el.dataset.dzdside != null) setSideLen(d.drawPts, +el.dataset.dzdside, len, false);
     else { setSideLen(d.pts, +el.dataset.dzside, len, true); const B = bbox(d.pts); d.pts = d.pts.map(p => [p[0] - B.x0, p[1] - B.y0]); shiftHoles(d, -B.x0, -B.y0); d.tpl.kind = 'custom'; d.breaks = null; d.bearerPos = null; }
     touch(d); renderMain(); return;
+  }
+  if (el.dataset.dzsite) { // a yard thing typed in: x and y from this level's deck top left corner, stored on level 1's plan
+    const d = curDesign(), r = d && levelRoot(d); if (!r || !r.site) return; const p = el.dataset.dzsite.split(':'), it = r.site[+p[0]]; if (!it) return;
+    const B = bbox(d.pts), off = levelOff(d), v = Math.round(+el.value || 0);
+    if (p[1] === 'name') it.name = el.value.trim() === (SITE_KINDS.find(k => k[0] === it.t) || [])[1] ? '' : el.value.trim();
+    else if (p[1] === 'dir') it.dir = el.value;
+    else if (p[1] === 'x') it.x = B.x0 + v + off[0];
+    else if (p[1] === 'y') it.y = B.y0 + v + off[1];
+    else it[p[1]] = Math.max(100, v);
+    touch(r); dzRefresh(); return;
+  }
+  if (el.dataset.dzopen) {
+    const d = curDesign(); if (!d || !d.openings) return; const p = el.dataset.dzopen.split(':'), op = d.openings[+p[0]]; if (!op) return;
+    if (p[1] === 't') op.t = el.value; else if (p[1] === 'e') op.e = +el.value; else op[p[1]] = Math.max(p[1] === 'w' ? 100 : 0, Math.round(+el.value || 0));
+    touch(d); dzRefresh(); return;
   }
   if (el.dataset.dzhole) { // a cut-out typed in: x and y are from the deck's left and top sides
     const d = curDesign(); if (!d) return; const p = el.dataset.dzhole.split(':'), h = d.holes[+p[0]]; if (!h) return;
@@ -4913,6 +5073,24 @@ document.addEventListener('pointerup', () => {
   if (!dzBDrag) return;
   const d = curDesign(), moved = dzBDrag.moved; dzBDrag = null;
   if (d && moved) { touch(d); dzRefresh(); }
+});
+// dragging a yard thing (pool, tree, fence...) round the plan, in 50mm steps
+let dzSDrag = null;
+document.addEventListener('pointerdown', e => {
+  const el = e.target.closest && e.target.closest('[data-si]'); if (!el || view !== 'design') return;
+  const d = curDesign(), r = d && levelRoot(d), svg = $('#dzSvg'), it = r && r.site && r.site[+el.dataset.si]; if (!it || !svg) return;
+  e.preventDefault(); const p = svgPoint(svg, e), V = svg.viewBox.baseVal; dzSDrag = {it: it, p0: [p.x, p.y], x0: it.x, y0: it.y, moved: false, vb: [V.x, V.y, V.width, V.height]};
+});
+document.addEventListener('pointermove', e => {
+  if (!dzSDrag) return; const svg = $('#dzSvg'); if (!svg) return; e.preventDefault();
+  const p = svgPoint(svg, e), s50 = n => Math.round(n / 50) * 50, it = dzSDrag.it;
+  const nx = dzSDrag.x0 + s50(p.x - dzSDrag.p0[0]), ny = dzSDrag.y0 + s50(p.y - dzSDrag.p0[1]); if (nx === it.x && ny === it.y) return;
+  it.x = nx; it.y = ny; dzSDrag.moved = true;
+  if (!dzSDrag.raf) dzSDrag.raf = requestAnimationFrame(() => { if (dzSDrag) dzSDrag.raf = 0; dzRefresh(); });
+}, {passive: false});
+document.addEventListener('pointerup', () => {
+  if (!dzSDrag) return; const moved = dzSDrag.moved; dzSDrag = null;
+  const d = curDesign(); if (d && moved) { touch(levelRoot(d)); renderMain(); }
 });
 document.addEventListener('pointerdown', e => {
   const v = e.target.closest && e.target.closest('[data-vi]');
