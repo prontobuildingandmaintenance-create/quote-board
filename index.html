@@ -1029,6 +1029,7 @@ const FRAME_INFO = {
   h3: {mat: 'H3 MGP10', word: 'H3 treated pine', col: ['#c9a15f', '#d8b878', '#d1af6e'], w: 45},
   h4: {mat: 'H4 MGP10', word: 'H4 treated pine', col: ['#b79a62', '#c6ab76', '#bfa36d'], w: 44},
   alu: {mat: 'ClickDeck aluminium', word: 'ClickDeck aluminium', col: ['#8d949b', '#a7aeb5', '#9ba2a9'], w: 55}};
+const FRAME_WHY = {h3: 'Treated pine, the standard deck frame', h4: 'Pine treated to H4, for in-ground contact and wet sites', alu: 'Aluminium: no rot, termites or warping, a dead flat frame'};
 function frameSys(d){ const r = levelRoot(d) || d; return FRAME_INFO[r.sys] ? r.sys : 'h3'; }
 // ClickDeck pedestal ranges (Decking Perth sells up to 95-190mm, plus 80mm stackable extensions); posts above 2 extensions
 const CD_PED_RANGE = {25: '10-25', 35: '24-35', 47: '33-47', 70: '45-70', 109: '67-109', 190: '95-190'}, CD_PED_MAX = 350;
@@ -1976,7 +1977,7 @@ function overviewText(d, g){
     b.push('The existing frame is reused. Once the old boards are up we check every joist; any rotten or damaged framing is shown to you and priced before we replace it.');
     return b.join(' ');
   }
-  const bits = ['Supply and install a ' + m2(g.area) + ' m² deck in ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on a ' + g.frameWord + ' frame (' + (g.sys === 'alu' ? 'ClickDeck ' + g.jSize.replace('x', ' x ') + ' joists at ' + mm(g.jGap) + 'mm centres on ' + g.bLabel + ' bearers on ' + (g.aluPosts ? '100 x 100 aluminium posts' : 'adjustable pedestals') : g.jSize + ' joists at ' + rules().joistSpacing + 'mm centres on ' + (g.bLabel || g.bSize) + ' bearers') + ') on concrete footings.'];
+  const bits = ['Supply and install a ' + m2(g.area) + ' m² deck in ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on ' + (g.sys === 'alu' ? 'a ' : 'an ') + g.frameWord + ' frame (' + (g.sys === 'alu' ? 'ClickDeck ' + g.jSize.replace('x', ' x ') + ' joists at ' + mm(g.jGap) + 'mm centres on ' + g.bLabel + ' bearers on ' + (g.aluPosts ? '100 x 100 aluminium posts' : 'adjustable pedestals') : g.jSize + ' joists at ' + rules().joistSpacing + 'mm centres on ' + (g.bLabel || g.bSize) + ' bearers') + ') on concrete footings.'];
   if (g.holes && g.holes.length) bits.push(g.holes.map(h => 'a ' + (h.w / 1000).toFixed(1) + ' x ' + (h.h / 1000).toFixed(1) + 'm cut-out' + (!h.name || /^cut-out/i.test(h.name) ? '' : ' for the ' + h.name.toLowerCase())).join(' and ').replace(/^a/, 'A') + ', framed with trimmers and bearers either side' + (d.frame ? ' and finished with a picture frame border' : '') + '.');
   if (d.frame) bits.push('Picture frame border around the deck.');
   if (g.wallCount) bits.push('A wall plate fixed to the house with M10 mungo anchors at ' + mm(+rules().wallFix || 850) + 'mm centres carries the joists along the house side.');
@@ -2664,10 +2665,10 @@ function quoteText(d, A, g){
   return rt.overview || (A.multi ? A.levels.map((x, i) => levelLabel(x, i) + ' (' + mm(x.height) + 'mm high): ' + overviewText(x, A.gs[i])).join('\n\n') : overviewText(d, g));
 }
 function baseQuoteText(d){ return withOptional(d, [], () => quoteText(d, dzCalcAll(d), dzCalc(d))); }
-function shareable(d){ return boardChoices(d).length > 1 || optionalItems(d).length > 0; }
+function shareable(d){ return boardChoices(d).length > 1 || optionalItems(d).length > 0 || !!(levelRoot(d).sysOpts && levelRoot(d).kind === 'build'); }
 function optionsTableHtml(d, forClient){
   const P = boardOptionPrices(d), gst = n => Math.round(n * (1 + GST_RATE)), cur = levelRoot(d).board; let h = '';
-  if (levelRoot(d).sysOpts && levelRoot(d).kind === 'build') { const S = sysPrices(d), cs = frameSys(d), why = {h3: 'Treated pine, the standard deck frame', h4: 'Pine treated to H4, for in-ground contact and wet sites', alu: 'Aluminium: no rot, termites or warping, a dead flat frame'};
+  if (levelRoot(d).sysOpts && levelRoot(d).kind === 'build') { const S = sysPrices(d), cs = frameSys(d), why = FRAME_WHY;
     h += (forClient ? '<h2>Framework options</h2><p>The price above is on ' + esc(S.find(s => s.id === cs).name) + ' framing. The same deck on the other frames:</p>' : '<h3 style="margin:14px 0 6px">Framework options for the client</h3>') +
       '<div class="tablewrap"><table><thead><tr><th>Framework</th><th>Price + GST</th></tr></thead><tbody>' +
       S.map(s => '<tr><td>' + (s.id === cs ? '<b>' + esc(s.name) + '</b>' : esc(s.name)) + '<br><span class="meta">' + why[s.id] + '</span></td><td>' + cash(s.ex) + '</td></tr>').join('') + '</tbody></table></div>'; }
@@ -2683,14 +2684,19 @@ function optionsTableHtml(d, forClient){
 }
 async function createShare(d){
   const r = levelRoot(d), l = r.leadId ? find(r.leadId) : null, B = state.settings.biz || {};
-  const A0 = dzCalcAll(r), g0 = dzCalc(r), P = boardOptionPrices(r), YP = photoOf(r), onPhoto = YP && YP.quote !== false && await photoReady(YP);
-  const options = P.map(p => withBoard(r, p.id, () => {
-    const g = dzCalc(r), pic = onPhoto && photoImage(r, g, 1200, true);
-    if (pic) return {id: p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
-      extras: p.extras.map(e => ({key: e.key, name: e.name, ex: e.ex})), img: pic};
-    return {id: p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
-      extras: p.extras.map(e => ({key: e.key, name: e.name, ex: e.ex})), img: dz3Image(r, g, 'finished', 1200, 675)};
-  }));
+  const A0 = dzCalcAll(r), g0 = dzCalc(r), YP = photoOf(r), onPhoto = YP && YP.quote !== false && await photoReady(YP);
+  // with framework options, every board comes on every framework: the option id is "board|framework" so the client's pick names both
+  const cs = frameSys(r), frames = r.sysOpts && r.kind === 'build' ? [cs].concat(FRAME_SYS.map(s => s[0]).filter(k => k !== cs)) : [null], imgs = {};
+  const options = [].concat(...frames.map(f => (f ? withSys(r, f, () => boardOptionPrices(r)) : boardOptionPrices(r)).map(p => {
+    const run = fn => f ? withSys(r, f, () => withBoard(r, p.id, fn)) : withBoard(r, p.id, fn);
+    return run(() => {
+      const o = {id: f ? p.id + '|' + f : p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
+        extras: p.extras.map(e => ({key: e.key, name: e.name, ex: e.ex}))};
+      if (f) { o.board = p.id; o.frame = f; o.frameName = FRAME_SYS.find(s => s[0] === f)[1]; o.frameWhy = FRAME_WHY[f]; }
+      if (!imgs[p.id]) { const g = dzCalc(r); imgs[p.id] = 1; o.img = (onPhoto && photoImage(r, g, 1200, true)) || dz3Image(r, g, 'finished', 1200, 675); } // one picture per board: the frame is under the boards
+      return o;
+    });
+  })));
   const data = {v: 1, title: r.name, created: today(), gst: GST_RATE, deposit: 0.5,
     biz: {name: B.legal || state.settings.business || '', abn: B.abn || '', phone: B.phone || '', email: B.email || '', terms: B.terms || '', bank: B.bank || ''},
     client: l ? {name: l.name || '', suburb: l.suburb || ''} : null,
@@ -2701,8 +2707,8 @@ async function createShare(d){
   const rows = await sbFetch('/rest/v1/shared_quotes?select=id', {method: 'POST', body: {design_id: r.id, lead_id: r.leadId || null, expires_at: exp.toISOString(), data: data}, headers: {Prefer: 'return=representation'}}, token);
   const id = rows && rows[0] && rows[0].id; if (!id) throw new Error('No link came back');
   snap();
-  r.share = {id: id, at: today(), exp: exp.toISOString().slice(0, 10), opts: options.map(o => ({id: o.id, name: o.name, ex: o.ex})), extras: (options[0] ? options[0].extras : []).map(e => ({name: e.name, ex: e.ex}))};
-  if (l) logIt(l, 'Online quote link made: ' + options.map(o => o.name + ' ' + money(o.ex)).join(', ') + ' + GST' + (r.share.extras.length ? ', optional ' + r.share.extras.map(e => e.name).join(', ') : ''), false);
+  r.share = {id: id, at: today(), exp: exp.toISOString().slice(0, 10), opts: options.map(o => ({id: o.id, name: o.name + (o.frameName ? ' on ' + o.frameName : ''), ex: o.ex})), extras: (options[0] ? options[0].extras : []).map(e => ({name: e.name, ex: e.ex}))};
+  if (l) logIt(l, 'Online quote link made: ' + r.share.opts.map(o => o.name + ' ' + money(o.ex)).join(', ') + ' + GST' + (r.share.extras.length ? ', optional ' + r.share.extras.map(e => e.name).join(', ') : ''), false);
   touch(r);
   return r.share;
 }
@@ -2710,17 +2716,17 @@ function shareLink(s){ return QUOTE_PAGE + '?q=' + s.id; }
 function shareModal(d){
   const r = levelRoot(d), s = r.share, l = r.leadId ? find(r.leadId) : null, live = s && s.exp >= today();
   if (!s || !live) {
-    const nB = boardChoices(r).length, nX = optionalItems(r).length;
+    const nB = boardChoices(r).length, nX = optionalItems(r).length, nF = r.sysOpts && r.kind === 'build' ? FRAME_SYS.length : 0;
     openModal(head('Online quote for the client') + '<p>The client gets a private link to a page on your website. ' +
-      (nB > 1 || nX ? 'They can ' + [nB > 1 ? 'pick between the ' + nB + ' board options' : '', nX ? 'tick ' + (nX > 1 ? 'the ' + nX + ' optional extras' : 'the optional extra') : ''].filter(Boolean).join(' and ') + ', see the price change, and press Accept.' : 'They see the price and can press Accept. To let them choose, add other boards under Decking, or tick Optional on oiling, balustrade, steps or other items.') +
+      (nB > 1 || nX || nF ? 'They can ' + [nB > 1 ? 'pick between the ' + nB + ' board options' : '', nF ? 'pick H3 pine, H4 pine or ClickDeck aluminium framing' : '', nX ? 'tick ' + (nX > 1 ? 'the ' + nX + ' optional extras' : 'the optional extra') : ''].filter(Boolean).join(' and ') + ', see the price change, and press Accept.' : 'They see the price and can press Accept. To let them choose, add other boards under Decking, or tick Optional on oiling, balustrade, steps or other items.') +
       ' Their choice comes back to this board.</p>' +
       '<p class="meta">Prices are locked in today and the link works for 30 days.' + (s ? ' The last link ran out on ' + esc(s.exp) + '.' : '') + '</p>' +
       '<div class="foot"><button type="button" class="btn" data-act="close">Cancel</button><span class="spacer"></span><button type="button" class="btn primary" data-act="dzShareNew">Make the link</button></div>');
     return;
   }
-  const B = state.settings.biz || {}, link = shareLink(s), nB = s.opts.length, nX = (s.extras || []).length;
+  const B = state.settings.biz || {}, link = shareLink(s), nB = new Set(s.opts.map(o => String(o.id).split('|')[0])).size, nF = s.opts.some(o => String(o.id).indexOf('|') > 0), nX = (s.extras || []).length;
   const msg = 'Hi ' + (l ? first(l) : 'there') + ', here is your deck quote from ' + (B.legal || state.settings.business || 'us') + '. ' +
-    (nB > 1 || nX ? 'You can choose your ' + [nB > 1 ? 'decking boards' : '', nX ? 'extras' : ''].filter(Boolean).join(' and ') + ', see the price, and accept it online: ' : 'You can see it and accept it online: ') + link;
+    (nB > 1 || nX || nF ? 'You can choose your ' + [nB > 1 ? 'decking boards' : '', nF ? 'framework' : '', nX ? 'extras' : ''].filter(Boolean).join(' and ') + ', see the price, and accept it online: ' : 'You can see it and accept it online: ') + link;
   const sms = 'sms:' + (l && l.phone ? l.phone.replace(/\s+/g, '') : '') + '?&body=' + encodeURIComponent(msg);
   const mail = 'mailto:' + (l && l.email ? l.email : '') + '?subject=' + encodeURIComponent('Your deck quote') + '&body=' + encodeURIComponent(msg);
   openModal(head('Online quote for the client') +
@@ -2736,10 +2742,11 @@ function shareModal(d){
     '<div class="foot"><button type="button" class="btn" data-act="close">Close</button><span class="spacer"></span><button type="button" class="btn" data-act="dzShareNew">Make a new link</button></div>');
 }
 /* an accepted online quote comes back on sync: switch the design to their boards and extras, and note it on the lead */
-function applyChoice(r, boardId, keys){
+function applyChoice(r, boardId, keys, frame){
   const has = k => keys.indexOf(k) >= 0;
   levelsOf(r).forEach(x => {
     if (PRODUCTS[boardId]) x.board = boardId;
+    if (FRAME_INFO[frame]) { if (x.sys !== frame) x.bearerPos = null; x.sys = frame; x.sysOpts = false; }
     if (x.optOil && !has('oil')) x.oil = false;
     if (x.optBal && !has('bal')) { x.balSides = null; x.balustrade = 0; }
     if (x.optSteps && !has('steps')) x.steps = [];
@@ -2775,9 +2782,9 @@ async function pullAccepted(token){
     const ch = row.choice || {}, o = (row.opts || []).find(x => x.id === ch.option); done.push(row.id); if (!o) return;
     const X = (o.extras || []).filter(e => (ch.extras || []).indexOf(e.key) >= 0);
     const exP = Math.round(o.ex + X.reduce((s, e) => s + e.ex, 0)), who = ch.name ? ' (accepted by ' + ch.name + ')' : '';
-    const what = o.name + (X.length ? ' with ' + X.map(e => e.name).join(', ') : '') + ((o.extras || []).length && !X.length ? ', no extras' : '');
+    const what = o.name + (o.frameName ? ' on ' + o.frameName + ' framing' : '') + (X.length ? ' with ' + X.map(e => e.name).join(', ') : '') + ((o.extras || []).length && !X.length ? ', no extras' : '');
     const d = state.designs.find(x => x.id === row.design_id);
-    if (d) { const r = levelRoot(d); snap(); applyChoice(r, o.id, X.map(e => e.key)); if (r.share && r.share.id === row.id) r.share.accepted = {at: String(row.accepted_at).slice(0, 10), name: what}; }
+    if (d) { const r = levelRoot(d); snap(); applyChoice(r, o.board || o.id, X.map(e => e.key), o.frame); if (r.share && r.share.id === row.id) r.share.accepted = {at: String(row.accepted_at).slice(0, 10), name: what}; }
     const l = row.lead_id ? find(row.lead_id) : null;
     if (l) { l.quoteAmount = exP; logIt(l, 'Client accepted the online quote: ' + what + ', ' + money(exP) + ' + GST' + who, false); }
     toast((l ? first(l) : 'A client') + ' accepted the online quote: ' + what + ', ' + money(exP) + ' + GST.');
