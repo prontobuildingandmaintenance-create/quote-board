@@ -2690,7 +2690,7 @@ async function createShare(d){
   const options = [].concat(...frames.map(f => (f ? withSys(r, f, () => boardOptionPrices(r)) : boardOptionPrices(r)).map(p => {
     const run = fn => f ? withSys(r, f, () => withBoard(r, p.id, fn)) : withBoard(r, p.id, fn);
     return run(() => {
-      const o = {id: f ? p.id + '|' + f : p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
+      const o = {id: f ? p.id + '|' + f : p.id, name: PRODUCTS[p.id].name.replace(/, \d.*$/, ''), full: PRODUCTS[p.id].name, timber: !!PRODUCTS[p.id].timber, ex: p.ex, area: Math.round(p.area * 10) / 10, text: baseQuoteText(r),
         extras: p.extras.map(e => ({key: e.key, name: e.name, ex: e.ex}))};
       if (f) { o.board = p.id; o.frame = f; o.frameName = FRAME_SYS.find(s => s[0] === f)[1]; o.frameWhy = FRAME_WHY[f]; }
       if (!imgs[p.id]) { const g = dzCalc(r); imgs[p.id] = 1; o.img = (onPhoto && photoImage(r, g, 1200, true)) || dz3Image(r, g, 'finished', 1200, 675); } // one picture per board: the frame is under the boards
