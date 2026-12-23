@@ -395,7 +395,7 @@ function board(d){
 function blankDesign(){
   return {id: uid(), leadId: '', name: 'New deck', created: today(), updated: today(),
     pts: [[0,0],[6000,0],[6000,4000],[0,4000]], house: [0], drawing: true, drawPts: [], tpl: {kind: 'draw', L: 6, W: 4, a: 2, b: 1.5},
-    board: 'merbau140rl', dir: 'h', frame: true, fascia: 'edge', fasciaRows: 0, breaks: null, height: 400, joist: '', bearer: '', bearerPly: '', wallPlate: true, bearerPos: null,
+    board: 'merbau140rl', dir: 'h', frame: true, fascia: 'edge', fasciaRows: 0, fasciaDir: 'h', breaks: null, height: 400, joist: '', bearer: '', bearerPly: '', wallPlate: true, bearerPos: null,
     steps: [], balustrade: 0, balSides: null, rdDemo: true, demo: 0, skips: 0, oil: false, extras: [], overview: '', optOil: false, optBal: false, optSteps: false, holes: [],
     kind: 'build', resto: {cond: 'light', wash: true, sand: true, punch: true, rescrew: false, replace: 0, steps: 0, rail: 0, coats: 0, oil: 'oil10'},
     act: {days: 0, crew: 2, hrs: 8, mat: 0, other: 0, notes: ''}};
@@ -409,7 +409,7 @@ function normDesign(d){
   if (o.breaks != null && !Array.isArray(o.breaks)) o.breaks = null;
   if (o.bearerPos != null && !Array.isArray(o.bearerPos)) o.bearerPos = null;
   if (o.balSides != null && !Array.isArray(o.balSides)) o.balSides = null;
-  o.fitWide = d.fitWide === true; o.drawing = d.drawing === true; if (!Array.isArray(o.drawPts)) o.drawPts = [];
+  o.fitWide = d.fitWide === true; o.fasciaDir = d.fasciaDir === 'v' ? 'v' : 'h'; o.drawing = d.drawing === true; if (!Array.isArray(o.drawPts)) o.drawPts = [];
   o.boardOpts = Array.isArray(d.boardOpts) ? d.boardOpts.filter(k => typeof k === 'string' && k) : []; o.share = d.share && typeof d.share === 'object' && d.share.id ? d.share : null;
   o.holes = (Array.isArray(d.holes) ? d.holes : []).filter(h => h && +h.w > 0 && +h.h > 0).map(h => ({id: h.id || uid(), name: typeof h.name === 'string' ? h.name : 'Pool', x: +h.x || 0, y: +h.y || 0, w: +h.w, h: +h.h}));
   o.extras = (Array.isArray(o.extras) ? o.extras : []).map(x => Object.assign({}, x, {id: x.id || uid(), opt: x.opt === true})); o.optOil = o.optOil === true; o.optBal = o.optBal === true; o.optSteps = o.optSteps === true;
@@ -1113,6 +1113,13 @@ function insetPoly(P, r){ // the outline moved in by r all round, mitred at the 
     return inside(P, (p[0] + q[0]) / 2 + v[0] * 10, (p[1] + q[1]) / 2 + v[1] * 10) ? v : [-v[0], -v[1]]; };
   return P.map((p, i) => { const a = nrm((i - 1 + n) % n), b = nrm(i), m = r / Math.max(0.2, 1 + a[0] * b[0] + a[1] * b[1]); return [p[0] + m * (a[0] + b[0]), p[1] + m * (a[1] + b[1])]; });
 }
+// upright fascia boards along one side: [from, to] of each. A last strip under 50mm is shared, so both end boards are ripped the same
+function uprights(len, w, gap){
+  const n = Math.max(1, Math.ceil((len + gap - 3) / (w + gap))), rip = len - (n - 1) * (w + gap), out = [];
+  const first = n > 1 && rip < 50 ? (w + rip) / 2 : Math.min(w, len); let x = 0;
+  for (let i = 0; i < n; i++) { const e = i === n - 1 ? len : x + (i ? w : first); out.push([x, e]); x = e + gap; }
+  return out;
+}
 function joinSegs(S){ // pieces along one line, with overlapping ones made into one
   const out = []; S.slice().sort((a, b) => a[0] - b[0]).forEach(s => { const l = out[out.length - 1]; if (l && s[0] <= l[1] + 1) l[1] = Math.max(l[1], s[1]); else out.push([s[0], s[1]]); });
   return out;
@@ -1419,15 +1426,23 @@ function dzCalc(d){
     treadCross += k * 2 * cnt; edgeScrews += k * cnt * 2;
   });
   const fRows = d.fascia === 'edge' ? (+d.fasciaRows || Math.max(1, Math.min(3, Math.ceil((d.height - bp.t - 40) / cover)))) : 0;
-  if (fRows) exposed.forEach(e => { for (let i = 0; i < fRows; i++) edgePieces.push(e.len); });
-  const fieldLm = fieldPieces.reduce((s, p) => s + p, 0) / 1000, edgeLm = edgePieces.reduce((s, p) => s + p, 0) / 1000, boardLm = fieldLm + edgeLm;
+  // upright fascia: short boards standing side by side, as high as the rows would be but kept 40mm off the ground
+  const upH = fRows > 1 && d.fasciaDir === 'v' ? Math.round(Math.min(fRows * cover - gap, d.height - bp.t - 40)) : 0, upN = upH > 100 ? exposed.reduce((s, e) => s + uprights(e.len, bp.w, gap).length, 0) : 0;
+  const fUp = upN ? {h: upH, n: upN, lines: Math.max(2, Math.ceil(upH / 450) + 1), off: 0, extra: 0} : null, upPieces = Array(upN).fill(upH);
+  if (fRows && !fUp) exposed.forEach(e => { for (let i = 0; i < fRows; i++) edgePieces.push(e.len); });
+  const fieldLm = fieldPieces.reduce((s, p) => s + p, 0) / 1000, edgeLm = edgePieces.reduce((s, p) => s + p, 0) / 1000, boardLm = fieldLm + edgeLm + upN * upH / 1000;
   const sq = !bp.timber; // composites have a square edge version
-  const boardsFor = pcs => Math.min(cutPlan(pcs, [bp.len * 1000], 0).length, cutPlan(pcs, [bp.len * 1000], 0, true).length); // fewest boards, offcuts reused
+  const planFor = pcs => { const a = cutPlan(pcs, [bp.len * 1000], 0), b = cutPlan(pcs, [bp.len * 1000], 0, true); return b.length < a.length ? b : a; }; // fewest boards, offcuts reused
+  const upFrom = plan => { plan.forEach(b => { while (upPieces.length && b.left >= upH) { b.left -= upH + 5; upPieces.pop(); fUp.off++; } }); }; // uprights out of the offcuts
+  const withWaste = k => Math.ceil(k * (1 + R.waste / 100));
   if (byLm) add('Decking', d.board, bp.name, Math.ceil(boardLm * (1 + R.wasteLm / 100)), priceOf(d.board), 'lm');
-  else if (!sq) add('Decking', d.board, bp.name, Math.ceil(boardsFor(fieldPieces.concat(edgePieces)) * (1 + R.waste / 100)), priceOf(d.board), 'boards');
+  else if (!sq) add('Decking', d.board, bp.name, (() => { const p = planFor(fieldPieces.concat(edgePieces)); upFrom(p); const x = planFor(upPieces).length; if (fUp) fUp.extra = x; return withWaste(p.length + x); })(), priceOf(d.board), 'boards');
   else {
-    add('Decking', d.board, bp.name + ', grooved edge (field and treads)', Math.ceil(boardsFor(fieldPieces) * (1 + R.waste / 100)), priceOf(d.board), 'boards');
-    if (edgePieces.length) add('Decking', d.board, bp.name + ', square edge (' + [fw ? 'frame' : '', breakers.length ? 'breaker' : '', fRows ? 'fascia' : '', stepBoards ? 'risers' : ''].filter(Boolean).join(', ') + ')', Math.ceil(boardsFor(edgePieces) * (1 + R.waste / 100)), priceOf(d.board), 'boards');
+    // uprights come out of the square edge offcuts first, then the grooved ones, then new square edge boards
+    const fp = planFor(fieldPieces), ep = planFor(edgePieces); upFrom(ep); upFrom(fp);
+    const more = planFor(upPieces).length, sqN = ep.length + more; if (fUp) fUp.extra = more;
+    add('Decking', d.board, bp.name + ', grooved edge (field and treads)', withWaste(fp.length), priceOf(d.board), 'boards');
+    if (sqN) add('Decking', d.board, bp.name + ', square edge (' + [fw ? 'frame' : '', breakers.length ? 'breaker' : '', fRows ? 'fascia' : '', stepBoards ? 'risers' : ''].filter(Boolean).join(', ') + ')', withWaste(sqN), priceOf(d.board), 'boards');
   }
   // fixings
   const fixK = alu && bp.fix === 'screwSS65' ? 'cdAlufix' : bp.fix, fx = prod(fixK); // timber boards on ClickDeck: Alufix screws into the aluminium
@@ -1435,10 +1450,10 @@ function dzCalc(d){
     const clips = Math.ceil((bj + treadCross) * (bp.per || 1) * 1.05);
     add('Decking', bp.fix, 'CAMO Edge hidden clips with screws, ' + clips + ' used (charged per clip at the 450 box rate)', clips, priceOf(bp.fix) / fx.pack, 'clips');
     // square edge boards are face screwed: two screws at every joist they cross, fascia two every 400mm per row
-    edgeScrews += (fw ? Math.ceil(framePerim / jGap) * 2 : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) * 2 + (fRows ? Math.ceil(exposedLen / 400) * 2 * fRows : 0);
+    edgeScrews += (fw ? Math.ceil(framePerim / jGap) * 2 : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) * 2 + (fUp ? fUp.n * fUp.lines * 2 : fRows ? Math.ceil(exposedLen / 400) * 2 * fRows : 0);
     if (edgeScrews) add('Decking', 'capTor', prod('capTor').name, Math.ceil(edgeScrews * 1.05 / 100), priceOf('capTor'), 'packs');
   } else if (fx) {
-    const crossings = bj + (fw ? Math.ceil(framePerim / R.joistSpacing) : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) + stepBoards * 3 + (fRows ? Math.ceil(exposedLen / 400) * fRows : 0);
+    const crossings = bj + (fw ? Math.ceil(framePerim / R.joistSpacing) : 0) + breakers.reduce((s, b) => s + b.segs.reduce((t, q) => t + Math.ceil((q[1] - q[0]) / 400), 0), 0) + stepBoards * 3 + (fUp ? fUp.n * fUp.lines : fRows ? Math.ceil(exposedLen / 400) * fRows : 0);
     add('Decking', fixK, fx.name, Math.ceil(crossings * bp.per / fx.pack), priceOf(fixK), fx.unit);
   }
   // frame
@@ -1567,7 +1582,7 @@ function dzCalc(d){
     clear: clear, stirrup: stirrup, warn: warn, lines: L, labour: LB, matInc: matInc, matEx: matEx, matSell: matSell, labEx: labEx, subEx: subEx, total: total,
     boardLm: boardLm, resto: restoInfo, footCount: foot.length, bearerCount: bearers.filter(b => !b.wall).length, wallCount: bearers.filter(b => b.wall).length, mungos: mungos,
     bLines: bearers.map((b, i, all) => ({p: b.c - bb.y0, wall: !!b.wall, n: all.slice(0, i + 1).filter(x => !x.wall).length})), deckDepth: bb.h, span: span[1], maxOver: maxOver, bAuto: !Array.isArray(d.bearerPos), spanIssues: spanIssues, joistCount: joists.filter(j => !j.brk).length,
-    balM: balM, bal: BR,     cuts: cuts, bLabel: bLabel, ply: ply, fRows: fRows, runLen: bb.w, longest: longest, brkAuto: brkAuto, breaks: breakers.map(b => b.p), boardW: bw, every: every,
+    balM: balM, bal: BR,     cuts: cuts, bLabel: bLabel, ply: ply, fRows: fRows, fUp: fUp, fixedLen: !byLm, runLen: bb.w, longest: longest, brkAuto: brkAuto, breaks: breakers.map(b => b.p), boardW: bw, every: every,
     draw: {
       rows: (jcsAll => { const J = boardJoins(rows, jcsAll, jGap, byLm, (bp.len || 5.4) * 1000, (d.id || 'deck') + d.dir);
         return rows.map((r, i) => ({c: r.c, a: r.a, b: r.b, parts: r.parts.map(p => ({a: p.a, b: p.b, segs: andSegs(p.segs, r.segs)})), segs: r.segs, joins: J[i]})); })([...new Set([bb.x0, bb.x1].concat(joists.filter(j => !j.brk).map(j => j.c)).map(c => Math.round(c)))].sort((a, b) => a - b)),
@@ -2040,7 +2055,7 @@ function overviewText(d, g){
     b.push('Supply and install new ' + g.bp.name.replace(/, \d.*$/, '') + ' decking on the existing frame (' + m2(g.area) + ' m²).');
     if (d.frame) b.push('Picture frame border around the deck.');
     if (g.draw && g.draw.breakers.length) b.push(g.draw.breakers.length === 1 ? 'A breaker board across the deck so no board is joined end to end.' : g.draw.breakers.length + ' breaker boards across the deck so no board is joined end to end.');
-    if (d.fascia === 'edge') b.push('Fascia in matching ' + (g.bp.timber ? 'decking boards' : 'square edge boards') + ' to the exposed edges.');
+    if (d.fascia === 'edge') b.push('Fascia in matching ' + (g.fUp ? 'upright ' : '') + (g.bp.timber || g.fUp ? 'decking boards' : 'square edge boards') + ' to the exposed edges.');
     else if (d.fascia && d.fascia !== 'none') b.push('Fascia to the exposed edges (' + (FASCIAS.find(f => f[0] === d.fascia) || ['', ''])[1].toLowerCase() + ').');
     if (d.oil && g.bp.timber) b.push('Oil the new boards.');
     d.extras.forEach(x => { if (x.desc) b.push(x.desc + '.'); });
@@ -2052,7 +2067,7 @@ function overviewText(d, g){
   if (d.frame) bits.push('Picture frame border around the deck.');
   if (g.wallCount) bits.push('A wall plate fixed to the house with M10 mungo anchors at ' + mm(+rules().wallFix || 850) + 'mm centres carries the joists along the house side.');
   if (g.draw && g.draw.breakers.length) bits.push(g.draw.breakers.length === 1 ? 'A breaker board across the deck so no board is joined end to end.' : g.draw.breakers.length + ' breaker boards across the deck so no board is joined end to end.');
-  if (d.fascia === 'edge') bits.push('Fascia in matching ' + (g.bp.timber ? 'decking boards' : 'square edge boards') + ', ' + g.fRows + ' row' + pl(g.fRows) + ' high, to the exposed edges.');
+  if (d.fascia === 'edge') bits.push(g.fUp ? 'Fascia in matching upright decking boards, ' + mm(g.fUp.h) + 'mm high, to the exposed edges.' : 'Fascia in matching ' + (g.bp.timber ? 'decking boards' : 'square edge boards') + ', ' + g.fRows + ' row' + pl(g.fRows) + ' high, to the exposed edges.');
   else if (d.fascia && d.fascia !== 'none') bits.push('Fascia to the exposed edges (' + (FASCIAS.find(f => f[0] === d.fascia) || ['', ''])[1].toLowerCase() + ').');
   const st = d.steps.filter(s => +s.w); if (st.length) bits.push(st.map(s => s.n + ' step' + pl(+s.n) + ' ' + (s.w / 1000).toFixed(1) + 'm wide').join(', ') + '.');
   if (g.balM) bits.push(g.balM + 'm of balustrade (' + balStyle(d)[1].toLowerCase() + ')' + (g.bal && g.bal.picked ? ' along the open sides as drawn, posts no more than ' + mm(+rules().balPost || 1500) + 'mm apart' : '') + '.');
@@ -2337,7 +2352,10 @@ function dzScene(d, g, mode){
   if (d.frame) (g.holes || []).forEach(hl => { const cw = g.cover - g.gap, col = shadeHex(bp.col || '#9a4f2c', 0.86); // picture frame round each cut-out
     holeEdges(hl).forEach((e, i) => strip(e, e.inn, 0, cw, h - t, h, col, 2, 1200, {board: 1}, i % 2 ? 0 : -cw, i % 2 ? e.len : e.len + cw)); });
   // fascia on the open sides
-  if (d.fascia === 'edge' && g.fRows) { // rows of square edge boards on their face, a small gap between rows
+  if (g.fUp) { // upright boards side by side
+    const top = h - t, bot = Math.max(0, top - g.fUp.h);
+    E.filter(e => !e.house).forEach(e => uprights(e.len, g.boardW, g.gap).forEach(u => strip(e, e.out, 0, t, bot, top, shadeHex(bp.col || '#9a4f2c', 0.86 + rnd() * 0.08), 2, 0, null, u[0], u[1])));
+  } else if (d.fascia === 'edge' && g.fRows) { // rows of square edge boards on their face, a small gap between rows
     for (let r = 0; r < g.fRows; r++) {
       const top = h - t - r * g.cover, bot = Math.max(0, top - g.boardW), col = shadeHex(bp.col || '#9a4f2c', 0.9 - r * 0.03);
       if (top > 0) E.filter(e => !e.house).forEach(e => strip(e, e.out, 0, t, bot, top, col, 2, 1200));
@@ -2902,7 +2920,7 @@ function levelPlace(d, where){
 function dzAddLevel(){
   const d = curDesign(); if (!d) return;
   const r = levelRoot(d), L = levelsOf(d), c = blankDesign();
-  ['name', 'board', 'leadId', 'kind', 'oil', 'dir', 'frame', 'fascia', 'fasciaRows', 'joist', 'bearer', 'bearerPly'].forEach(k => { c[k] = r[k]; });
+  ['name', 'board', 'leadId', 'kind', 'oil', 'dir', 'frame', 'fascia', 'fasciaRows', 'fasciaDir', 'joist', 'bearer', 'bearerPly'].forEach(k => { c[k] = r[k]; });
   c.parentId = r.id; c.levelName = 'Level ' + (L.length + 1); if (!r.levelName) r.levelName = 'Level 1';
   c.drawing = false; c.drawPts = []; c.tpl = {kind: 'rect', L: 3, W: 3, a: 1, b: 1}; c.pts = tplPoints(c.tpl); c.house = [];
   const h = +r.height || 0; c.height = h >= 450 ? h - 300 : h + 300;
@@ -3060,7 +3078,7 @@ function renderDesign(){
       f('Other boards to offer the client (optional)', '<div class="grid2">' + [0, 1].map(i => '<select data-dzopt="' + i + '"><option value="">None</option>' + opt((d.boardOpts || [])[i] || '', boards.filter(b => b[0] !== d.board)) + '</select>').join('') + '</div>') +
       '<div class="grid2">' + f('Boards run', '<select data-dz="dir">' + opt(d.dir, [['h','Across the plan'],['v','Up and down the plan']]) + '</select>') +
       f('Fascia', '<select data-dz="fascia">' + opt(d.fascia, FASCIAS) + '</select>') +
-      (d.fascia === 'edge' ? f('Fascia rows high', '<select data-dz="fasciaRows">' + opt(String(d.fasciaRows || 0), [['0','Auto from deck height'],['1','1 board'],['2','2 boards'],['3','3 boards'],['4','4 boards']]) + '</select>') : '') + '</div>' +
+      (d.fascia === 'edge' ? f('Fascia rows high', '<select data-dz="fasciaRows">' + opt(String(d.fasciaRows || 0), [['0','Auto from deck height'],['1','1 board'],['2','2 boards'],['3','3 boards'],['4','4 boards']]) + '</select>') : '') + '</div><div id="dzFas">' + fasciaPanel(d, dzCalc(d)) + '</div>' +
       '<div class="checks"><label><input type="checkbox" data-dz="frame"' + (d.frame ? ' checked' : '') + '> Picture frame border</label>' +
       '<label><input type="checkbox" data-dz="oil"' + (d.oil ? ' checked' : '') + '> Oil it (timber only)</label>' + (d.oil ? '<label><input type="checkbox" data-dz="optOil"' + (d.optOil ? ' checked' : '') + '> Oiling is optional for the client</label>' : '') + '</div>' +
       '<div id="dzBrk">' + breakPanel(d, dzCalc(d)) + '</div></section>' +
@@ -3144,6 +3162,13 @@ function bearPanel(d, g){
   h += '<div class="actions" style="margin:6px 0 0"><button type="button" class="btn small" data-act="dzAddBear">+ Add a bearer</button>' +
     (!g.bAuto ? '<button type="button" class="btn small" data-act="dzAutoBear">Back to automatic</button>' : '') + '</div>';
   return h;
+}
+/* fascia more than one board high can stand upright instead */
+function fasciaPanel(d, g){
+  if (d.kind === 'resto' || d.fascia !== 'edge' || g.fRows < 2) return '';
+  const u = g.fUp, b = (v, t) => '<button type="button" data-act="dzFasDir" data-v="' + v + '"' + ((d.fasciaDir === 'v' ? 'v' : 'h') === v ? ' class="on"' : '') + '>' + t + '</button>';
+  return '<p class="sub" style="margin:8px 0 4px">Fascia boards run:</p><div class="segbtn" style="margin-bottom:6px">' + b('h', 'Along the deck') + b('v', 'Upright') + '</div>' +
+    (u ? '<p class="meta" style="margin:0 0 10px">' + u.n + ' upright boards, each ' + mm(u.h) + 'mm long. ' + (g.fixedLen ? u.off + ' come out of offcuts, ' + (u.extra ? 'the rest need ' + u.extra + ' more full board' + pl(u.extra) + '.' : 'so no extra boards are needed.') : 'That\'s ' + m2(u.n * u.h / 1000) + 'm of board, added to the total metres.') + '</p>' : '');
 }
 /* how the boards fit across the deck, and the choices when a strip would be too thin */
 function fitPanel(d, g){
@@ -3277,6 +3302,7 @@ function dzRefresh(){
     q.innerHTML = dzQty(d, (A.multi || optionalItems(d).length) ? Object.assign({}, g, {lines: A.lines, labour: A.labour, matInc: A.matInc, matEx: A.matEx, matSell: A.matSell, labEx: A.labEx, subEx: A.subEx, total: A.total, warn: A.warn, area: A.area,
       multiNote: !A.multi ? '' : 'Price, materials and labour are for all ' + A.levels.length + ' levels (' + m2(A.area) + ' m²). Joists, bearers, footings and the cutting list are for ' + levelLabel(d, A.levels.indexOf(d)) + '.'}) : g); }
   const ae = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset : {};
+  const fas = $('#dzFas'); if (fas) fas.innerHTML = fasciaPanel(d, g);
   const bk = $('#dzBrk'); if (bk && ae.dzbreak == null) bk.innerHTML = breakPanel(d, g);
   const br = $('#dzBear'); if (br && ae.dzbear == null) br.innerHTML = bearPanel(d, g);
   const sy = $('#dzSys'); if (sy && !dzDrag && !dzHDrag && !dzSDrag) sy.innerHTML = frameSysHtml(d); const hb = $('#dzHB'); if (hb && ae.dz !== 'height') hb.innerHTML = heightBtns(d);
@@ -3341,6 +3367,7 @@ function renderPrices(){
 const PINE = '#d8c49a', METAL = '#8c949a', CONC = '#d6d4cc', INK = '#1c2420';
 function fasciaInfo(d, g){
   if (!d.fascia || d.fascia === 'none') return null;
+  if (g.fUp) return {h: g.fUp.h, up: 1, col: shadeHex(g.bp.col, 0.92), name: 'Fascia: upright boards to match, ' + mm(g.fUp.h) + 'mm long'};
   if (d.fascia === 'edge') return {h: g.fRows * g.cover, col: shadeHex(g.bp.col, 0.92), name: 'Fascia: ' + g.fRows + ' row' + pl(g.fRows) + ' of square edge boards to match'};
   const p = prod(d.fascia); if (!p) return null;
   return {h: d.fascia === 'fasciaEva150' ? 150 : 188, col: d.fascia === 'fasciaMerbau188' ? '#8a4428' : d.fascia === 'fasciaPine188' ? '#efebe2' : shadeHex(g.bp.col, 0.92), name: 'Fascia: ' + p.name};
@@ -3377,7 +3404,10 @@ function elevView(d, g, view){
   }));
   // rim joist, boards, fascia
   s += rect(h0, h1, zB, zJ, 'fill="' + PINE + '" ' + thin) + rect(h0, h1, zJ, H, 'fill="' + g.bp.col + '" ' + thin);
-  const F = fasciaInfo(d, g); if (F) s += rect(h0, h1, H - F.h, H, 'fill="' + F.col + '" ' + thin);
+  const F = fasciaInfo(d, g);
+  if (F && F.up) dzEdges(d).filter(e => !e.house && e.out[right ? 0 : 1] > 0.3).forEach(e => { const a = hOf(e.a), k = (hOf(e.b) - a) / e.len; uprights(e.len, g.boardW, g.gap).forEach(u => { s += rect(a + k * u[0], a + k * u[1], zJ - F.h, zJ, 'fill="' + F.col + '" ' + thin); }); });
+  else if (F) s += rect(h0, h1, H - F.h, H, 'fill="' + F.col + '" ' + thin);
+
   // balustrade
   const BR = balRuns(d), bst = balStyle(d)[0], bcol = bst === 'timber' ? '#a8865a' : '#5b6166', gl = 'fill="#cfe6ee" stroke="#7fa3b1" stroke-width="' + sw + '"';
   BR.runs.forEach(r => { const a = hOf(r.a), c = hOf(r.b), lo = Math.min(a, c), hi = Math.max(a, c);
@@ -3598,7 +3628,7 @@ function boardsInfoHtml(d, g){
     '<tr><th>Rows</th><td>' + g.rows.length + ' rows in the field' + (d.frame ? ', inside a one-board picture frame (mitred corners)' : '') + (g.fit.rip ? '. Rip the last row to ' + mm(g.fit.rip) + 'mm' : '') + '</td></tr>' +
     '<tr><th>Longest run</th><td>' + mm(longest) + 'mm' + (g.bp.len && longest > g.bp.len * 1000 ? ', longer than a ' + g.bp.len + 'm board, so join on a doubled joist' : '') + '</td></tr>' +
     (nJoins ? '<tr><th>Joins</th><td>' + nJoins + ' butt joins, shown on the plan. Each lands on a joist, and the next row never joins on the same or the next joist.' + (g.draw.randomLen ? ' Random lengths: lay them as they come and keep to the stagger, the plan is a guide.' : '') + '</td></tr>' : '') +
-    '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + ' on the sides not against the house</td></tr>' +
+    '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + (g.fUp ? ', upright: ' + g.fUp.n + ' boards cut ' + mm(g.fUp.h) + 'mm long, ' + g.fit.gapTxt + 'mm gaps, 40mm clear of the ground,' : '') + ' on the sides not against the house</td></tr>' +
     (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
 }
 // the drawing sheets for one deck (one level), in build order: [title, html]
@@ -5087,6 +5117,7 @@ document.addEventListener('click', e => {
     case 'dzNewRedeck': dzNew('', 'redeck'); break;
     case 'dzLevel': designId = b.dataset.dz; dzSel = -1; dz3cam = null; renderMain(); break;
     case 'dzAddLevel': dzAddLevel(); break;
+    case 'dzFasDir': { const d = curDesign(); if (!d) break; d.fasciaDir = b.dataset.v; touch(d); renderMain(); break; }
     case 'dzFitWide': { const d = curDesign(); if (!d) break; d.fitWide = !d.fitWide; touch(d); renderMain(); break; }
     case 'dzFitMove': { const d = curDesign(); if (!d) break; fitMove(d, +b.dataset.at, +b.dataset.by); touch(d); renderMain(); break; }
     case 'dzHeight': { const d = curDesign(); if (!d) break; dzSet(d, 'height', b.dataset.h); renderMain(); break; }
