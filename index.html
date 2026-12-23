@@ -1462,7 +1462,13 @@ function dzCalc(d){
   HE.forEach(e => jPieces.push({len: e.len, label: 'Trimmer round the cut-out'})); // and round every cut-out
   if (fw) HE.forEach(e => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push({len: e.len, label: 'Double joist beside the cut-out'}); });
   if (fw) edges.forEach((e, i) => { if (Math.abs(e.a[0] - e.b[0]) < 1) jPieces.push({len: e.len, label: 'Double joist inside side ' + (i + 1)}); }); // doubled joists where the field boards stop
-  addPieces('Frame', jKey, jPieces, alu ? 0 : 300, 'Joists');
+  // upright fascia needs something to screw to at the bottom: a rail behind it on every open side, unless the boards are short enough to fix to the rim joist alone.
+  // The rail matches the framework and shares the joists' offcuts when it's the same timber
+  const railKey = alu || sys === 'h4' ? jKey : 'pine90x45', rail = fUp && (d.kind === 'redeck' || fUp.h > jDepth + 50) ? exposed.map(e => ({len: e.len, label: 'Bottom rail for upright fascia, side ' + (e.i + 1)})) : [];
+  if (rail.length) fUp.rail = Math.round(rail.reduce((s, p) => s + p.len, 0) / 100) / 10;
+  const railIn = rail.length && railKey === jKey && d.kind !== 'redeck';
+  addPieces('Frame', jKey, railIn ? jPieces.concat(rail) : jPieces, alu ? 0 : 300, railIn ? 'Joists and fascia rail' : 'Joists');
+  if (rail.length && !railIn) addPieces(d.kind === 'redeck' ? 'Fascia' : 'Frame', railKey, rail, 0, 'Fascia bottom rail');
   const bPieces = []; bearers.filter(b => !b.wall).forEach((b, bi) => b.segs.forEach(s => { for (let i = 0; i < ply; i++) bPieces.push({len: s[1] - s[0], label: 'Bearer B' + (bi + 1)}); }));
   addPieces('Frame', bKey, bPieces, 0, 'Bearers' + (alu ? '' : ' (' + (ply > 1 ? ply + ' boards each' : 'single') + ')'));
   if (wallPieces.length) { addPieces('Frame', bKey, wallPieces, 0, 'Wall plate'); add('Frame', 'mungo135', prod('mungo135').name, mungos, priceOf('mungo135'), 'each'); }
@@ -3168,7 +3174,7 @@ function fasciaPanel(d, g){
   if (d.kind === 'resto' || d.fascia !== 'edge' || g.fRows < 2) return '';
   const u = g.fUp, b = (v, t) => '<button type="button" data-act="dzFasDir" data-v="' + v + '"' + ((d.fasciaDir === 'v' ? 'v' : 'h') === v ? ' class="on"' : '') + '>' + t + '</button>';
   return '<p class="sub" style="margin:8px 0 4px">Fascia boards run:</p><div class="segbtn" style="margin-bottom:6px">' + b('h', 'Along the deck') + b('v', 'Upright') + '</div>' +
-    (u ? '<p class="meta" style="margin:0 0 10px">' + u.n + ' upright boards, each ' + mm(u.h) + 'mm long. ' + (g.fixedLen ? u.off + ' come out of offcuts, ' + (u.extra ? 'the rest need ' + u.extra + ' more full board' + pl(u.extra) + '.' : 'so no extra boards are needed.') : 'That\'s ' + m2(u.n * u.h / 1000) + 'm of board, added to the total metres.') + '</p>' : '');
+    (u ? '<p class="meta" style="margin:0 0 10px">' + u.n + ' upright boards, each ' + mm(u.h) + 'mm long. ' + (g.fixedLen ? u.off + ' come out of offcuts, ' + (u.extra ? 'the rest need ' + u.extra + ' more full board' + pl(u.extra) + '.' : 'so no extra boards are needed.') : 'That\'s ' + m2(u.n * u.h / 1000) + 'm of board, added to the total metres.') + (u.rail ? ' Includes ' + m2(u.rail) + 'm of ' + (g.sys === 'alu' ? 'ClickDeck joist' : 'treated pine') + ' for a bottom rail.' : ' Short enough to screw to the rim joist, so no bottom rail.') + '</p>' : '');
 }
 /* how the boards fit across the deck, and the choices when a strip would be too thin */
 function fitPanel(d, g){
@@ -3628,7 +3634,7 @@ function boardsInfoHtml(d, g){
     '<tr><th>Rows</th><td>' + g.rows.length + ' rows in the field' + (d.frame ? ', inside a one-board picture frame (mitred corners)' : '') + (g.fit.rip ? '. Rip the last row to ' + mm(g.fit.rip) + 'mm' : '') + '</td></tr>' +
     '<tr><th>Longest run</th><td>' + mm(longest) + 'mm' + (g.bp.len && longest > g.bp.len * 1000 ? ', longer than a ' + g.bp.len + 'm board, so join on a doubled joist' : '') + '</td></tr>' +
     (nJoins ? '<tr><th>Joins</th><td>' + nJoins + ' butt joins, shown on the plan. Each lands on a joist, and the next row never joins on the same or the next joist.' + (g.draw.randomLen ? ' Random lengths: lay them as they come and keep to the stagger, the plan is a guide.' : '') + '</td></tr>' : '') +
-    '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + (g.fUp ? ', upright: ' + g.fUp.n + ' boards cut ' + mm(g.fUp.h) + 'mm long, ' + g.fit.gapTxt + 'mm gaps, 40mm clear of the ground,' : '') + ' on the sides not against the house</td></tr>' +
+    '<tr><th>Fascia</th><td>' + esc((FASCIAS.find(x => x[0] === d.fascia) || ['', 'None'])[1]) + (g.fUp ? ', upright: ' + g.fUp.n + ' boards cut ' + mm(g.fUp.h) + 'mm long, ' + g.fit.gapTxt + 'mm gaps, 40mm clear of the ground' + (g.fUp.rail ? ', screwed to the rim joist and a bottom rail behind' : '') + ',' : '') + ' on the sides not against the house</td></tr>' +
     (d.steps.length ? '<tr><th>Steps</th><td>' + d.steps.map(s => s.n + ' x ' + mm(s.w) + 'mm wide').join(', ') + ' (rise ' + R.rise + ', going ' + R.going + ')</td></tr>' : '') + '</tbody></table>';
 }
 // the drawing sheets for one deck (one level), in build order: [title, html]
