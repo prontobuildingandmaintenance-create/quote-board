@@ -306,6 +306,247 @@ body.noscroll .micfab{display:none}
 <button type="button" class="micfab no-print" data-act="voice" aria-label="Record a voice note" title="Record a voice note"><svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2z"/></svg></button>
 
 <script>
+/* ---------- realistic 3D: a small WebGL2 renderer, no libraries ----------
+   Takes a list of triangles (metres, z up) and a camera. Sun with soft shadows, light from 16 directions of sky each with its own
+   shadows (that's what darkens corners and under the deck), wood grain, glass and sky worked out in the shader. Pictures are built
+   up from many slightly shifted passes, so edges and shadows come out smooth. Every call says false if the device can't do it. */
+window.DeckGL = (function(){
+'use strict';
+const SKYN = 16, ST = 15; // sky directions, floats per corner: position 3, normal 3, uv 2, face size 2, colour 3, material, seed
+const NOISE = `
+float h1(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.1;a*=.5;}return s/.9375;}
+`;
+const SKY = `
+uniform float uEve;uniform vec3 uSun;
+vec3 sky(vec3 d,float soft){
+  float h=max(d.z,0.);vec3 c;
+  float toSun=max(dot(d,uSun),0.);
+  if(uEve<.5){
+    c=mix(vec3(.60,.74,.88),vec3(.13,.31,.66),pow(h,.6));
+    vec2 q=d.xy/(d.z+.22);float cl=smoothstep(.52,.86,fbm(q*1.1+3.))*smoothstep(.02,.22,d.z);
+    c=mix(c,vec3(.98,.98,.99),cl*.75);c+=vec3(1.,.85,.6)*pow(toSun,12.)*.12;
+  }else{
+    vec3 hor=mix(vec3(.34,.23,.24),vec3(.95,.42,.16),pow(.5+.5*dot(normalize(d.xy+1e-4),normalize(uSun.xy)),3.));
+    c=mix(hor,vec3(.030,.055,.15),pow(min(h*1.5,1.),.5));
+    vec2 q=d.xy/(d.z+.25);float cl=smoothstep(.5,.85,fbm(q*vec2(.7,1.4)+9.));c=mix(c,hor*.8,cl*.35*(1.-h));c*=.75;
+  }
+  // soft tree line round the horizon
+  float az=atan(d.y,d.x),r=.035+.05*vn(vec2(az*7.+40.,1.))+.028*vn(vec2(az*23.+9.,2.))+.012*vn(vec2(az*80.,3.));
+  float t=smoothstep(r+.006+soft,r-.006-soft,d.z);
+  vec3 tr=mix(vec3(.05,.08,.035),vec3(.13,.17,.075),vn(vec2(az*60.,d.z*90.)))*(.65+4.*max(d.z,0.));
+  tr=mix(tr,vec3(.5,.6,.66),.16);if(uEve>.5)tr=vec3(.020,.024,.034);
+  return mix(c,tr,t);
+}`;
+const VS = `#version 300 es
+precision highp float;
+layout(location=0)in vec3 aP;layout(location=1)in vec3 aN;layout(location=2)in vec4 aU;layout(location=3)in vec3 aC;layout(location=4)in vec2 aM;
+uniform vec3 uC,uR,uU,uF;uniform vec4 uPj;uniform vec2 uJ;
+out vec3 vP,vN,vC;out vec4 vU;flat out vec2 vM;
+void main(){vP=aP;vN=aN;vU=aU;vC=aC;vM=aM;vec3 q=aP-uC;float x=dot(q,uR),y=dot(q,uU),z=dot(q,uF);
+ gl_Position=vec4(x*uPj.x+uJ.x*z,y*uPj.y+uJ.y*z,(z*(uPj.w+uPj.z)-2.*uPj.w*uPj.z)/(uPj.w-uPj.z),z);}`;
+const FS = `#version 300 es
+precision highp float;precision highp sampler2DShadow;precision highp sampler2DArrayShadow;
+in vec3 vP,vN,vC;in vec4 vU;flat in vec2 vM;out vec4 o;
+uniform vec3 uC,uSunC;uniform sampler2DShadow uSh;uniform sampler2DArrayShadow uSk;uniform mat4 uSM,uKM[${SKYN}];uniform vec3 uKD[${SKYN}],uKC[${SKYN}];
+uniform float uSeed,uPhoto;uniform int uNL;uniform vec4 uL[14];
+${NOISE}${SKY}
+vec3 bump(vec3 n,vec3 p,float h){vec3 sx=dFdx(p),sy=dFdy(p),r1=cross(sy,n),r2=cross(n,sx);float d=dot(sx,r1);
+ vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(d)*n-g);}
+float sunV(vec3 p,vec3 n,float rn){vec4 s=uSM*vec4(p+n*.014,1.);vec3 q=s.xyz*.5+.5;if(any(lessThan(q.xy,vec2(.002)))||any(greaterThan(q.xy,vec2(.998))))return 1.;
+ float v=0.;for(int i=0;i<5;i++){float a=rn*6.283+float(i)*2.4,r=sqrt((float(i)+.5)/5.)*uSM[3][3]*.0011;v+=texture(uSh,vec3(q.xy+vec2(cos(a),sin(a))*r,q.z-.0006));}return v/5.;}
+void main(){
+  int m=int(vM.x+.5);float sd=vM.y;vec3 V=normalize(uC-vP),n0=normalize(vN);if(dot(n0,V)<0.&&m!=11)n0=-n0;vec3 n=n0;
+  float dist=length(uC-vP),px=max(length(dFdx(vP)),length(dFdy(vP)));
+  vec3 c=vC,em=vec3(0.);if(m==1||m==2){float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,m==1?.80:.92)*(m==1?.68:.74);if(m==1)c*=mix(vec3(1.08,.97,.92),vec3(.95,1.06,.88),smoothstep(2.,3.4,vC.r/max(vC.g,.001)));}float ro=.85,f0=.04,refl=1.;vec2 u=vU.xy,sz=vU.zw;
+  float rn=h1(gl_FragCoord.xy+uSeed*vec2(17.31,9.17));
+  if(m==1||m==2||m==8||m==16){                      // timber, composite, framing pine, solid door
+    vec2 q=vec2(u.x+sd*37.7,u.y+sd*9.3);float tb=m==2?.35:1.;
+    float w=fbm(vec2(q.x*.55,q.y*6.))*5.,r=q.y*(m==8?30.:15.)+w+.35*vn(vec2(q.x*4.,q.y*50.));
+    float g=abs(fract(r)-.5)*2.;g=smoothstep(.1,.95,g);
+    float fine=vn(vec2(q.x*7.,q.y*330.)),st=vn(vec2(q.x*2.2,q.y*90.)),blot=fbm(vec2(q.x*1.7,q.y*5.)+4.);
+    float ff=smoothstep(.012,.002,px);
+    float bv=fract(sd*7.77),bh=fract(sd*3.31);
+    if(m==1){c*=.80+.42*bv;c*=mix(vec3(1.06,.97,.88),vec3(.99,1.,1.05),bh);c*=mix(1.,.76+.34*g,.55);c*=.80+.38*st;c*=mix(1.,.82+.34*fine,ff);c*=.88+.26*blot;ro=.50+.2*st;f0=.042;}
+    else if(m==8){c*=.92+.16*bv;c=mix(c,c*vec3(.80,.62,.42),(1.-g)*.5);float k=length((fract(q*vec2(1.3,5.))-.5)*vec2(1.,.25));c*=mix(.55,1.,smoothstep(.012,.035,k));ro=.8;}
+    else if(m==16){c*=.8+.3*g;ro=.4;}
+    else{c*=.93+.13*bv;c*=mix(1.,.80+.34*blot,.8);c*=mix(1.,.80+.28*g,.42);c*=.90+.2*st;c*=mix(1.,.9+.2*fine,ff);ro=.66;f0=.036;}
+    float hh=(g*.0005+fine*.00018*ff+st*.0003)*tb;
+    float e=min(min(u.y,sz.y-u.y),min(u.x,sz.x-u.x)+.001);float bw=max(.0045,px*.7);
+    c*=mix(.74,1.,smoothstep(0.,bw,e));hh-=.0016*(1.-smoothstep(0.,.004,e));
+    if(px<.02)n=bump(n,vP,hh);
+  }else if(m==3){                                    // lawn
+    vec2 p=vP.xy;float a=fbm(p*.45),b=fbm(p*2.7+5.),f=vn(p*95.),f2=vn(p*vec2(210.,60.)+3.),nr=smoothstep(.03,.004,px);
+    c=mix(vec3(.070,.104,.030),vec3(.135,.170,.058),a*.6+b*.5);c=mix(c,vec3(.22,.21,.10),smoothstep(.6,.9,b)*.4);
+    c*=mix(1.,.55+.85*f*(.6+.8*f2),nr*.85+.1);c*=.85+.3*vn(p*22.);
+    n=normalize(n+vec3(vn(p*70.)-.5,vn(p*70.+31.)-.5,0.)*.9*nr);ro=1.;f0=.02;
+  }else if(m==4){                                    // rendered wall
+    float a=fbm(u*1.2+2.),f=vn(u*260.);c*=.95+.08*a;n=bump(n,vP,f*.0006*smoothstep(.01,.002,px));c*=mix(.90,1.,smoothstep(0.,.5,vP.z));ro=.93;
+  }else if(m==5){                                    // window glass, room behind it
+    float cu=smoothstep(.40,.47,abs(u.x/sz.x-.5));float fold=.75+.25*sin(u.x*95.);
+    c=mix(vec3(.018,.022,.026),vec3(.36,.34,.31)*fold,cu*.55);c*=.6+.5*u.y/sz.y;ro=.03;f0=.09;
+    if(uEve>.5)em=mix(vec3(.62,.40,.20),vec3(.95,.66,.38)*fold,cu)*(.55+.6*u.y/sz.y)*(.8+.35*fbm(u*2.3));
+  }else if(m==7){ro=.38;f0=.35;c*=.75;n=bump(n,vP,vn(u*vec2(4.,500.))*.00004);}
+  else if(m==9){                                     // paving, concrete
+    vec2 t=vP.xy/.6,k=abs(fract(t)-.5);float j=smoothstep(.488,.494,max(k.x,k.y));float id=h1(floor(t));
+    if(sd>.5){c*=.92+.14*id;c=mix(c,c*.45,j);n=bump(n,vP,-j*.002);}c*=.86+.24*fbm(vP.xy*9.)*(.8+.4*vn(vP.xy*160.));ro=.88;
+  }else if(m==10){                                   // water
+    vec2 p=vP.xy;float w=fbm(p*3.+uSeed*0.)*.02+vn(p*9.)*.004;n=bump(n,vP,w);float ca=pow(1.-abs(fbm(p*2.6)-.5)*2.,9.);
+    c=vec3(.03,.27,.36)+vec3(.12,.22,.2)*ca;ro=.03;f0=.05;if(uEve>.5)em=vec3(.0,.10,.16)*(1.+ca);
+  }else if(m==11){c*=.65+.7*fract(sd*5.3);c*=mix(vec3(1.1,1.02,.7),vec3(.86,1.,1.05),fract(sd*8.1));ro=.6;f0=.035;}
+  else if(m==12){float a=vn(vP.xy*60.),b=vn(vP.xy*140.);c*=.5+.6*a+.4*b;n=normalize(n+vec3(a-.5,b-.5,0.));ro=1.;}
+  else if(m==13){c=vec3(.8);ro=.4;if(uEve>.5)em=vec3(5.,3.7,2.1);}
+  else if(m==14){float a=u.x/.19,k=smoothstep(.36,.44,abs(fract(a)-.5));n=bump(n,vP,k*.018);c*=mix(1.,.86,k);ro=.5;f0=.05;}
+  float vz=0.;vec3 amb=vec3(0.);
+  for(int i=0;i<${SKYN};i++){
+    float nl=dot(n,uKD[i]);float gl=max(dot(n0,uKD[i]),0.);if(nl<=0.&&gl<=0.)continue;
+    vec4 s=uKM[i]*vec4(vP+n0*.022+uKD[i]*.006,1.);vec3 q=s.xyz*.5+.5;float v=1.;float a=(rn+float(i)*.618)*6.283,rr=.0016*sqrt(fract(rn*7.3+float(i)*.377));
+    if(all(greaterThan(q.xy,vec2(.004)))&&all(lessThan(q.xy,vec2(.996))))v=texture(uSk,vec4(q.xy+vec2(cos(a),sin(a))*rr,float(i),q.z-.0012));
+    vz+=v*gl;amb+=uKC[i]*v*max(nl,0.);
+  }
+  float open=clamp(vz*2./float(${SKYN}),0.,1.);amb*=2./float(${SKYN});
+  float nl=dot(n,uSun),sv=(nl>0.&&dot(n0,uSun)>0.)||m==11?sunV(vP,n0,rn):0.;
+  if(uPhoto>.5&&m==3){float lit=.62*sv*max(dot(n0,uSun),0.)/max(uSun.z,.1)+.38*open;float a=clamp((1.-lit)*.78,0.,.8);o=vec4(0.,0.,0.,a);return;}
+  float dl=m==11?max(nl,0.)*.75+.25*max(dot(-V,uSun),0.)+.12:max(nl,0.);
+  vec3 bounce=(uEve>.5?vec3(.010,.012,.016):vec3(.115,.125,.075))*(.5-.5*n.z)*(.35+.65*open)*3.;
+  if(m!=4&&m!=14)bounce*=.8;
+  vec3 col=c*(uSunC*dl*sv+amb+bounce);
+  vec3 H=normalize(V+uSun);float nh=max(dot(n,H),0.),nv=max(dot(n,V),.02),a2=ro*ro*ro*ro,den=nh*nh*(a2-1.)+1.;
+  float fr=f0+(1.-f0)*pow(1.-max(dot(H,V),0.),5.);
+  float kk=(ro+1.)*(ro+1.)/8.,gg=1./((nv*(1.-kk)+kk)*(max(nl,0.)*(1.-kk)+kk)*4.);
+  if(m!=3&&m!=12)col+=uSunC*sv*max(nl,0.)*min(a2/(3.1416*den*den)*gg,30.)*fr;
+  float fe=f0+(max(1.-ro,f0)-f0)*pow(1.-nv,5.);
+  if(m!=3&&m!=12&&m!=4){vec3 rd=reflect(-V,n);vec3 rc=rd.z>0.?sky(normalize(rd+vec3(0,0,ro*.35)),ro*.25):mix(vec3(.10,.13,.06),vec3(.3,.35,.3),pow(1.+rd.z,6.))*(uEve>.5?.1:1.);
+    float so=mix(open,1.,m==5?.75:0.);col+=rc*fe*so*(m==5?1.6:1.)*(1.-ro*.55);}
+  for(int i=0;i<uNL;i++){vec3 L=uL[i].xyz-vP;float d2=dot(L,L);L/=sqrt(d2);float w=max(dot(n0,L)*.8+.2,0.);col+=c*vec3(1.,.70,.42)*uL[i].w*w/(d2+.06);}
+  col+=em;
+  if(uPhoto<.5&&m==3){float f=smoothstep(18.,130.,dist)*.8;vec3 hz=uEve>.5?vec3(.022,.026,.036):vec3(.17,.20,.12);col=mix(col,hz,f);}
+  o=vec4(col,1.);
+}`;
+const GS = `#version 300 es
+precision highp float;in vec3 vP,vN,vC;in vec4 vU;flat in vec2 vM;out vec4 o;uniform vec3 uC;${NOISE}${SKY}
+void main(){vec3 V=normalize(uC-vP),n=normalize(vN);if(dot(n,V)<0.)n=-n;float nv=max(dot(n,V),0.);float f=.045+.955*pow(1.-nv,5.);
+ vec2 e=min(vU.xy,vU.zw-vU.xy);float ed=1.-smoothstep(0.,.010,min(e.x,e.y));
+ vec3 r=reflect(-V,n);vec3 c=(r.z>0.?sky(r,.02):vec3(.12,.15,.09)*(uEve>.5?.1:1.))*(f*1.5);float a=clamp(f+.05,0.,1.);
+ vec3 tint=vec3(.32,.55,.47)*(uEve>.5?.12:.8);c+=tint*(.045+ed*.5);a=max(a,ed*.6);c+=vec3(1.,.95,.85)*pow(max(dot(r,uSun),0.),900.)*(uEve>.5?0.:6.);o=vec4(c,a);}`;
+const SVS = `#version 300 es
+precision highp float;layout(location=0)in vec3 aP;uniform mat4 uM;void main(){gl_Position=uM*vec4(aP,1.);}`;
+const SFS = `#version 300 es
+precision mediump float;void main(){}`;
+const QVS = `#version 300 es
+out vec2 t;void main(){t=vec2(gl_VertexID&1,gl_VertexID>>1)*2.;gl_Position=vec4(t*2.-1.,0.,1.);}`;
+const BFS = `#version 300 es
+precision highp float;in vec2 t;out vec4 o;uniform vec3 uR,uU,uF;uniform vec4 uPj;uniform vec2 uJ;${NOISE}${SKY}
+void main(){vec2 p=t*2.-1.;vec3 d=normalize(uF+uR*(p.x-uJ.x)/uPj.x+uU*(p.y-uJ.y)/uPj.y);o=vec4(sky(d,.004),1.);}`;
+const CFS = `#version 300 es
+precision highp float;in vec2 t;out vec4 o;uniform sampler2D uT;void main(){o=min(texture(uT,t),vec4(40.));}`;
+const TFS = `#version 300 es
+precision highp float;in vec2 t;out vec4 o;uniform sampler2D uT;uniform float uK,uEx,uBl,uVg;
+vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){vec4 s=texture(uT,t)*uK;vec3 b=vec3(0.);for(int i=3;i<8;i++)b+=max(textureLod(uT,t,float(i)).rgb*uK-.55,0.);
+ vec3 c=s.rgb+b*uBl;vec2 q=t-.5;c*=1.-uVg*dot(q,q);c=aces(c*uEx);float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,.96);c=pow(max(c,0.),vec3(1./2.2));o=vec4(c*mix(1.,s.a,step(uVg,.001)),clamp(s.a,0.,1.));if(uVg>.001)o.a=1.;}`;
+
+let gl = null, cv = null, dead = false, P = {}, T = null, meshKey = '', mesh = null, bufs = null, shadowKey = '', S = {}, speed = 0;
+function prog(vs, fs){
+  const mk = (t, s) => { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error('3D shader: ' + gl.getShaderInfoLog(h)); return h; };
+  const p = gl.createProgram(); gl.attachShader(p, mk(gl.VERTEX_SHADER, vs)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('3D link: ' + gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i), k = a.name.replace('[0]', ''); u[k] = gl.getUniformLocation(p, a.name); }
+  return {p: p, u: u};
+}
+function init(){
+  if (dead) return false; if (gl) return !gl.isContextLost();
+  try {
+    cv = document.createElement('canvas');
+    gl = cv.getContext('webgl2', {alpha: true, antialias: false, premultipliedAlpha: true, depth: false, powerPreference: 'high-performance'});
+    if (!gl || !(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"))) throw new Error('no WebGL2 float');
+    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; P = {}; T = null; meshKey = shadowKey = ''; bufs = null; S = {}; });
+    P = {main: prog(VS, FS), glass: prog(VS, GS), sh: prog(SVS, SFS), bg: prog(QVS, BFS), copy: prog(QVS, CFS), tone: prog(QVS, TFS)};
+    S.empty = gl.createVertexArray();
+    const depthTex = (target, size, layers) => { const t = gl.createTexture(); gl.bindTexture(target, t);
+      if (layers) gl.texStorage3D(target, 1, gl.DEPTH_COMPONENT16, size, size, layers); else gl.texStorage2D(target, 1, gl.DEPTH_COMPONENT24, size, size);
+      [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]].forEach(k => gl.texParameteri(target, k[0], k[1])); return t; };
+    S.sunSize = Math.min(Math.min(screen.width, screen.height) < 700 ? 2048 : 4096, gl.getParameter(gl.MAX_TEXTURE_SIZE)); S.skySize = 1024;
+    S.sun = depthTex(gl.TEXTURE_2D, S.sunSize); S.sky = depthTex(gl.TEXTURE_2D_ARRAY, S.skySize, SKYN); S.fb = gl.createFramebuffer();
+    return true;
+  } catch (e) { console.warn(e); dead = true; gl = null; return false; }
+}
+function vao(data){
+  const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+  [[0, 3, 0], [1, 3, 3], [2, 4, 6], [3, 3, 10], [4, 2, 13]].forEach(a => { gl.enableVertexAttribArray(a[0]); gl.vertexAttribPointer(a[0], a[1], gl.FLOAT, false, ST * 4, a[2] * 4); });
+  gl.bindVertexArray(null); return {v: v, b: b, n: data.length / ST};
+}
+const norm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return v.map(x => x / l); };
+function ortho(dir, c, R){ // looking from dir at c, a box R either side
+  const f = norm(dir.map(x => -x)), r = norm(Math.abs(f[2]) > 0.99 ? [1, 0, 0] : [f[1], -f[0], 0]), u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]], k = 1 / R, dt = a => -(a[0] * c[0] + a[1] * c[1] + a[2] * c[2]);
+  return [r[0] * k, u[0] * k, f[0] * k, 0, r[1] * k, u[1] * k, f[1] * k, 0, r[2] * k, u[2] * k, f[2] * k, 0, dt(r) * k, dt(u) * k, dt(f) * k, 1];
+}
+function setMesh(m){
+  if (meshKey === m.key && bufs) return;
+  if (bufs) [bufs.o, bufs.g].forEach(b => { if (b) { gl.deleteVertexArray(b.v); gl.deleteBuffer(b.b); } });
+  bufs = {o: vao(m.opaque), g: m.glass.length ? vao(m.glass) : null}; meshKey = m.key; mesh = m; shadowKey = '';
+}
+function shadows(){
+  if (shadowKey === meshKey) return; shadowKey = meshKey;
+  const c = mesh.centre, R = mesh.radius, draw = M => { gl.uniformMatrix4fv(P.sh.u.uM, false, M); mesh.parts.forEach(p => { if (!p.noCast) gl.drawArrays(gl.TRIANGLES, p.start, p.count); }); };
+  gl.useProgram(P.sh.p); gl.bindVertexArray(bufs.o.v); gl.bindFramebuffer(gl.FRAMEBUFFER, S.fb); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.disable(gl.BLEND); gl.depthFunc(gl.LEQUAL); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 2);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, S.sun, 0); gl.viewport(0, 0, S.sunSize, S.sunSize); gl.clear(gl.DEPTH_BUFFER_BIT); S.sunM = ortho(mesh.sun, c, R); draw(S.sunM);
+  S.kd = []; S.km = []; S.kc = [];
+  for (let i = 0; i < SKYN; i++) { const z = 0.1 + 0.9 * (i + 0.5) / SKYN, a = i * 2.39996 + 0.4, r = Math.sqrt(1 - z * z), d = [r * Math.cos(a), r * Math.sin(a), z], M = ortho(d, c, R);
+    gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, S.sky, 0, i); gl.viewport(0, 0, S.skySize, S.skySize); gl.clear(gl.DEPTH_BUFFER_BIT); draw(M); S.kd.push(...d); S.km.push(...M);
+    const warm = Math.max(0, d[0] * mesh.sun[0] + d[1] * mesh.sun[1] + d[2] * mesh.sun[2]);
+    S.kc.push(...(mesh.evening ? [0.085 + 0.12 * warm * (1 - z), 0.100 + 0.05 * warm, 0.150] : [0.42 + 0.20 * warm, 0.52 + 0.10 * warm, 0.70 - 0.02 * warm])); }
+  gl.disable(gl.POLYGON_OFFSET_FILL);
+}
+function target(w, h){
+  if (T && T.w === w && T.h === h) return;
+  if (T) { [T.a, T.b].forEach(x => { gl.deleteTexture(x.t); gl.deleteFramebuffer(x.f); }); gl.deleteRenderbuffer(T.d); }
+  const mk = mips => { const t = gl.createTexture(), f = gl.createFramebuffer(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texStorage2D(gl.TEXTURE_2D, mips ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA16F, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mips ? gl.LINEAR_MIPMAP_LINEAR : gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return {t: t, f: f}; };
+  const a = mk(false), d = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
+  T = {w: w, h: h, a: a, b: mk(true), d: d}; cv.width = w; cv.height = h;
+}
+const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
+let cur = null; // the picture being built: camera, how many passes so far
+function begin(m, cam, w, h){ // cam: {pos, rt, up, fw (unit), foc (pixels)}
+  if (!init()) return false;
+  try { setMesh(m); shadows(); target(w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, T.b.f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); cur = {cam: cam, n: 0}; return true; }
+  catch (e) { console.warn(e); dead = true; return false; }
+}
+function pass(){
+  const c = cur.cam, i = cur.n + 1, J = [(halton(i, 2) - 0.5) * 2 / T.w, (halton(i, 3) - 0.5) * 2 / T.h], pj = [2 * c.foc / T.w, 2 * c.foc / T.h, 0.15, 400], eve = mesh.evening ? 1 : 0, photo = mesh.photo ? 1 : 0;
+  const view = p => { gl.useProgram(p.p); const u = p.u; if (u.uC) gl.uniform3fv(u.uC, c.pos); gl.uniform3fv(u.uR, c.rt); gl.uniform3fv(u.uU, c.up); gl.uniform3fv(u.uF, c.fw); gl.uniform4fv(u.uPj, pj); gl.uniform2fv(u.uJ, J); if (u.uEve) gl.uniform1f(u.uEve, eve); if (u.uSun) gl.uniform3fv(u.uSun, mesh.sun); return u; };
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.a.f); gl.viewport(0, 0, T.w, T.h); gl.depthMask(true); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  if (!photo) { gl.disable(gl.DEPTH_TEST); view(P.bg); gl.bindVertexArray(S.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+  gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  let u = view(P.main); gl.uniform3fv(u.uSunC, eve ? [0.30, 0.15, 0.085] : [2.05, 1.86, 1.55]); gl.uniform1f(u.uSeed, i); gl.uniform1f(u.uPhoto, photo);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, S.sun); gl.uniform1i(u.uSh, 0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, S.sky); gl.uniform1i(u.uSk, 1);
+  const SM = S.sunM.slice(); gl.uniformMatrix4fv(u.uSM, false, SM); gl.uniformMatrix4fv(u.uKM, false, S.km); gl.uniform3fv(u.uKD, S.kd); gl.uniform3fv(u.uKC, S.kc);
+  const L = eve ? mesh.lights.slice(0, 14) : []; gl.uniform1i(u.uNL, L.length); if (L.length) gl.uniform4fv(u.uL, [].concat(...L));
+  gl.bindVertexArray(bufs.o.v); const pitch = -c.fw[2];
+  mesh.parts.forEach(p => { if (p.plane && p.plane[0] * c.pos[0] + p.plane[1] * c.pos[1] - p.plane[2] < 0) return; if (p.roof && pitch > 0.62) return; gl.drawArrays(gl.TRIANGLES, p.start, p.count); });
+  if (bufs.g) { view(P.glass); gl.bindVertexArray(bufs.g.v); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.drawArrays(gl.TRIANGLES, 0, bufs.g.n); gl.depthMask(true); }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, T.b.f); gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.useProgram(P.copy.p); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, T.a.t); gl.uniform1i(P.copy.u.uT, 0); gl.bindVertexArray(S.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
+  cur.n++;
+}
+function sync(){ gl.bindFramebuffer(gl.FRAMEBUFFER, T.b.f); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(4)); } // wait for the graphics chip, so passes can be timed
+function run(max, ms, live){ // passes until there are enough, or the time is up
+  if (live) { const n = speed ? Math.max(1, Math.min(max, Math.floor(36 / speed))) : 1; while (cur.n < n) pass(); return false; } // moving: as many as the last still picture says fit in a frame, without waiting
+  const t0 = performance.now(); let k = 0;
+  while (cur.n < max) { pass(); k++; sync(); const t = performance.now() - t0; speed = t / k; if (t + speed > ms) break; }
+  return cur.n >= max;
+}
+function show(ctx, w, h){
+  gl.bindTexture(gl.TEXTURE_2D, T.b.t); gl.generateMipmap(gl.TEXTURE_2D); gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, T.w, T.h); gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.useProgram(P.tone.p);
+  gl.uniform1i(P.tone.u.uT, 0); gl.uniform1f(P.tone.u.uK, 1 / cur.n); gl.uniform1f(P.tone.u.uEx, mesh.evening ? 1.45 : 0.80); gl.uniform1f(P.tone.u.uBl, mesh.evening ? 0.16 : 0.0); gl.uniform1f(P.tone.u.uVg, mesh.photo ? 0 : 0.28);
+  gl.bindVertexArray(S.empty); gl.drawArrays(gl.TRIANGLES, 0, 3); ctx.imageSmoothingQuality = 'high'; ctx.drawImage(cv, 0, 0, w, h);
+}
+return {ok: init, begin: begin, run: run, show: show, hasMesh: k => !!gl && meshKey === k ? mesh : null, passes: () => cur ? cur.n : 0, speed: () => speed, STRIDE: ST};
+})();
+</script>
+<script>
 (function(){
 'use strict';
 
@@ -1592,7 +1833,7 @@ function dzCalc(d){
     draw: {
       rows: (jcsAll => { const J = boardJoins(rows, jcsAll, jGap, byLm, (bp.len || 5.4) * 1000, (d.id || 'deck') + d.dir);
         return rows.map((r, i) => ({c: r.c, a: r.a, b: r.b, parts: r.parts.map(p => ({a: p.a, b: p.b, segs: andSegs(p.segs, r.segs)})), segs: r.segs, joins: J[i]})); })([...new Set([bb.x0, bb.x1].concat(joists.filter(j => !j.brk).map(j => j.c)).map(c => Math.round(c)))].sort((a, b) => a - b)),
-      swap: swap, back: back, x0: bb.x0, y0: bb.y0, randomLen: byLm, timber: !!bp.timber,
+      swap: swap, back: back, field: field, x0: bb.x0, y0: bb.y0, randomLen: byLm, timber: !!bp.timber,
       breakers: breakers.map(b => ({x: b.x, p: b.p, segs: b.segs})),
       joists: joists.map(j => j.segs.map(s => seg(false, j.c, s))).flat(), brkJoists: joists.filter(j => j.brk).map(j => j.segs.map(s => seg(false, j.c, s))).flat(),
       bearers: bearers.map((b, i, all) => ({n: all.slice(0, i + 1).filter(x => !x.wall).length, c: b.c, wall: b.wall, fix: b.fix, posts: b.posts.length, px: b.posts.slice(), each: b.each, lines: b.segs.map(s => seg(true, b.c, s))})),
@@ -2409,11 +2650,217 @@ function dzScene(d, g, mode){
   });
   return F;
 }
+/* ---------- the deck as triangles for the realistic renderer (DeckGL). Plan mm in, metres out, z up ---------- */
+const GLM = {plain: 0, wood: 1, comp: 2, lawn: 3, wall: 4, window: 5, metal: 7, pine: 8, stone: 9, water: 10, leaf: 11, soil: 12, lamp: 13, roof: 14, door: 16};
+function lin(col){ // '#rrggbb' to linear light
+  const n = parseInt(col.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.pow(v / 255, 2.2));
+}
+// which way the open side of the deck faces, so the first view and the sun come from there
+function openYaw(d){
+  let x = 0, y = 0; levelsOf(d).forEach(l => dzEdges(l).forEach(e => { if (e.house) { x += e.inn[0] * e.len; y += e.inn[1] * e.len; } }));
+  return Math.hypot(x, y) < 1 ? 0 : Math.atan2(x, y);
+}
+function glMesh(d, g, mode){
+  const O = [], G = [], parts = [], lights = [], photo = mode === 'photo', eve = mode === 'evening', L = levelsOf(d), all = L.map(levelPts), yaw = openYaw(d);
+  let open = null, B0 = null; const seeds = seeded('deck3d'), rnd = () => seeds();
+  const part = o => { if (open) open.count = O.length / 15 - open.start; open = Object.assign({start: O.length / 15, count: 0}, o || {}); parts.push(open); };
+  part();
+  L.forEach((x, li) => glLevel(x, x === d ? g : dzCalc(x), li, levelOff(x)));
+  part(); open.count = 0; parts.pop();
+  const B = bbox([].concat(...all)), size = Math.max(B.w, B.h, 3000), ext = Math.min(7000, size * 0.35 + 2600), hh = Math.max(...L.map(l => +l.height || 0));
+  const c = [(B.x0 + B.w / 2) / 1000, -(B.y0 + B.h / 2) / 1000, (hh + 900) / 1000], R = Math.min(16, Math.hypot(B.w / 2 + ext, B.h / 2 + ext) / 1000 + 0.6);
+  const turn = (v, a) => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a), v[2]], sv = eve ? [0.80, -0.45, 0.30] : [0.62, -0.46, 0.68], sl = Math.hypot(...sv);
+  return {opaque: new Float32Array(O), glass: new Float32Array(G), parts: parts.filter(p => p.count > 0), centre: c, radius: R, sun: turn(sv.map(v => v / sl), yaw), evening: eve, photo: photo, lights: lights};
+
+  function glLevel(d, g, li, off){
+    const h = Math.max(+d.height || 0, 60), bp = g.bp, t = bp.t || 20, dr = g.draw, E = dzEdges(d), steps = stepPlaces(d), base = lin(bp.col || '#9a4f2c'), bm = bp.timber ? GLM.wood : GLM.comp;
+    const jD = g.jDepthV || +g.jSize.split('x')[0], bD = g.bDepthV || +g.bSize.split('x')[0], zJ1 = h - t, zJ0 = zJ1 - jD, zB0 = zJ0 - bD;
+    const X = p => [(p[0] + off[0]) / 1000, -(p[1] + off[1]) / 1000, p[2] / 1000];
+    const put = (T, p, n, u, sz, c, m, s) => { const q = X(p); T.push(q[0], q[1], q[2], n[0], n[1], n[2], u[0], u[1], sz[0], sz[1], c[0], c[1], c[2], m, s); };
+    // a flat face, corners in order (plan x, plan y, z), n in world axes
+    const poly = (ps, n, us, sz, c, m, s, T) => { for (let i = 1; i + 1 < ps.length; i++) [0, i, i + 1].forEach(k => put(T || O, ps[k], n, us[k], sz, c, m, s)); };
+    /* a solid from 4 plan corners (a to b is along the grain) between two heights. o.up: the grain runs up instead. o.end: colour for cut ends */
+    const solid = (c4, z0, z1, c, m, o) => {
+      o = o || {}; const s = o.s == null ? rnd() : o.s, a = c4[0], b = c4[1], T = o.T || O, L0 = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = [(b[0] - a[0]) / L0, (b[1] - a[1]) / L0];
+      let vx = [-ux[1], ux[0]]; if ((c4[3][0] - a[0]) * vx[0] + (c4[3][1] - a[1]) * vx[1] < 0) vx = [-vx[0], -vx[1]];
+      const uv = c4.map(p => [((p[0] - a[0]) * ux[0] + (p[1] - a[1]) * ux[1]) / 1000, ((p[0] - a[0]) * vx[0] + (p[1] - a[1]) * vx[1]) / 1000]);
+      const u0 = Math.min(...uv.map(p => p[0])), v1 = Math.max(...uv.map(p => p[1])), u1 = Math.max(...uv.map(p => p[0])), hz = (z1 - z0) / 1000;
+      const flat = uv.map(p => [p[0] - u0, p[1]]), sz = [o.mitre ? 99 : u1 - u0, v1], us = o.mitre ? flat.map(p => [p[0] + 40, p[1]]) : flat; // mitred ends keep a crisp join
+      poly(c4.map(p => [p[0], p[1], z1]), [0, 0, 1], us, sz, o.top || c, m, s, T);
+      if (z0 > 1 && !o.noBase) poly(c4.map(p => [p[0], p[1], z0]), [0, 0, -1], us, sz, c, m, s, T);
+      const cx = (c4[0][0] + c4[1][0] + c4[2][0] + c4[3][0]) / 4, cy = (c4[0][1] + c4[1][1] + c4[2][1] + c4[3][1]) / 4;
+      for (let i = 0; i < 4; i++) {
+        const p = c4[i], q = c4[(i + 1) % 4], Ln = Math.hypot(q[0] - p[0], q[1] - p[1]); if (Ln < 0.5) continue;
+        let nx = (q[1] - p[1]) / Ln, ny = -(q[0] - p[0]) / Ln; if (((p[0] + q[0]) / 2 - cx) * nx + ((p[1] + q[1]) / 2 - cy) * ny < 0) { nx = -nx; ny = -ny; }
+        const l = Ln / 1000, k = o.up ? [[0, 0], [0, l], [hz, l], [hz, 0]] : [[0, 0], [l, 0], [l, hz], [0, hz]];
+        poly([[p[0], p[1], z0], [q[0], q[1], z0], [q[0], q[1], z1], [p[0], p[1], z1]], [nx, -ny, 0], k, o.up ? [hz, l] : [l, hz], c, m, s, T);
+      }
+    };
+    const beam = (a, b, w, z0, z1, c, m, o) => { const Ln = Math.hypot(b[0] - a[0], b[1] - a[1]); if (Ln < 1) return; const s = [-(b[1] - a[1]) / Ln * w / 2, (b[0] - a[0]) / Ln * w / 2];
+      solid([[a[0] + s[0], a[1] + s[1]], [b[0] + s[0], b[1] + s[1]], [b[0] - s[0], b[1] - s[1]], [a[0] - s[0], a[1] - s[1]]], z0, z1, c, m, o); };
+    const strip = (e, dir, d0, d1, z0, z1, c, m, t0, t1, o) => { t0 = t0 || 0; t1 = t1 == null ? e.len : t1; if (t1 - t0 < 0.5 || z1 <= z0) return; const u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len], at = (s, k) => [e.a[0] + u[0] * s + dir[0] * k, e.a[1] + u[1] * s + dir[1] * k];
+      solid([at(t0, d0), at(t1, d0), at(t1, d1), at(t0, d1)], z0, z1, c, m, o); };
+    // long runs of board are made of real lengths, with a join
+    const lengths = (e, dir, d0, d1, z0, z1, c, m, odd) => { const mx = (bp.len || 4.8) * 1000; let p = 0; const end = e.len; while (p < end - 1) { let q = Math.min(end, p + (odd && !p && end > mx ? Math.max(600, (end - mx) / 2) : mx)); if (end - q > 0 && end - q < 600) q = end - 600; strip(e, dir, d0, d1, z0, z1, c, m, p, q - (q < end ? 2 : 0)); p = q; } };
+    const flatQ = (x0, y0, x1, y1, z, c, m, s) => poly([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, 1], [[0, 0], [1, 0], [1, 1], [0, 1]], [1, 1], c, m, s || 0);
+    // leaves: a cloud of small leaf shapes over a rounded mass
+    const leaves = (cx, cy, cz, rx, rz, n, sz, col) => { const c = lin(col);
+      for (let i = 0; i < n; i++) { const a = rnd() * 6.283, w = rnd() * 1.75 - 0.75, r = Math.sqrt(Math.max(0, 1 - w * w)), lump = 0.72 + 0.28 * Math.sin(a * 3 + w * 5) * Math.cos(w * 4 + a), k = (0.55 + 0.45 * Math.cbrt(rnd())) * lump;
+        const o = [r * Math.cos(a), r * Math.sin(a), w], p = [cx + o[0] * rx * k, cy + o[1] * rx * k, cz + o[2] * rz * k], q = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5], v = [rnd() - 0.5, rnd() - 0.5, rnd() - 0.5], l = sz * (0.6 + 0.8 * rnd()), ql = Math.hypot(...q) || 1, vl = Math.hypot(...v) || 1;
+        const A = q.map(z => z / ql * l), D = v.map(z => z / vl * l * 0.45), n0 = [o[0] + q[1] * 0.7, -(o[1] + q[0] * 0.7), Math.max(o[2], -0.2) + 0.45 + v[0] * 0.5], nl = Math.hypot(...n0) || 1, s = rnd();
+        poly([[p[0] - A[0], p[1] - A[1], p[2] - A[2]], [p[0] + D[0], p[1] + D[1], p[2] + D[2]], [p[0] + A[0], p[1] + A[1], p[2] + A[2]], [p[0] - D[0], p[1] - D[1], p[2] - D[2]]], n0.map(z => z / nl), [[0, 0], [1, 0], [1, 1], [0, 1]], [1, 1], c, GLM.leaf, s); } };
+    const tree = (x, y, w, col) => { const r = w / 2, H = 1100 + r * 0.55, bark = lin("#94826c"); for (let k = 0; k < 6; k++) { const a = k * Math.PI / 6; solid([[x - 75 * Math.cos(a), y - 75 * Math.sin(a)], [x + 75 * Math.cos(a), y + 75 * Math.sin(a)], [x + 75 * Math.cos(a) - 40 * Math.sin(a), y + 75 * Math.sin(a) + 40 * Math.cos(a)], [x - 75 * Math.cos(a) - 40 * Math.sin(a), y - 75 * Math.sin(a) + 40 * Math.cos(a)]], 0, H, bark, GLM.wood, {up: 1, s: 0.3}); }
+      leaves(x, y, H + r * 0.55, r, r * 0.85, Math.round(Math.min(5200, 1500 + r * 1.6)), 90 + r * 0.012, col || "#5d7f3a"); };
+    const box = (x, y, w, dd, z0, z1, c, m, o) => solid([[x, y], [x + w, y], [x + w, y + dd], [x, y + dd]], z0, z1, c, m, o);
+
+    // ---- ground ----
+    if (!li) { part({noCast: 1}); const c = [(d.pts[0][0] || 0), (d.pts[0][1] || 0)], k = photo ? 12000 : 150000; flatQ(c[0] - k, c[1] - k, c[0] + k, c[1] + k, 0, [0.1, 0.2, 0.04], GLM.lawn, 0); part(); }
+    // ---- house ----
+    const inDeck = p => all.some(q => inside(q, p[0] + off[0], p[1] + off[1]));
+    const HW = photo ? [] : E.filter(e => e.house), OP = photo ? [] : openingsOf(d), dw = HW.slice().sort((x, y) => y.len - x.len)[0];
+    const wallC = lin('#ece8df'), trim = lin('#3a3f43'), roofC = lin('#4b5156'), white = lin('#f2f0ea');
+    HW.forEach(e => {
+      const u = [(e.b[0] - e.a[0]) / e.len, (e.b[1] - e.a[1]) / e.len], at = (s, o) => [e.a[0] + u[0] * s - e.out[0] * o, e.a[1] + u[1] * s - e.out[1] * o]; // o: into the deck
+      const clear = (s0, sg) => { let k = 0; for (let s = 200; s <= 1600; s += 200) { if (inDeck(at(s0 + sg * s, 40)) || inDeck(at(s0 + sg * s, 700)) || inDeck(at(s0 + sg * s, -60)) || inDeck(at(s0 + sg * s, -700))) break; k = s; } return k; };
+      const x0 = -clear(0, -1), x1 = e.len + clear(e.len, 1); let D = 4200; for (let k = 200; k <= 4200; k += 200) if (inDeck(at(e.len / 2, -k)) || inDeck(at(200, -k)) || inDeck(at(e.len - 200, -k))) { D = Math.max(150, k - 200); break; }
+      const pl = [e.inn[0], -e.inn[1], (e.a[0] + off[0]) / 1000 * e.inn[0] + (e.a[1] + off[1]) / 1000 * e.inn[1]];
+      part({plane: pl}); const top = h + 2580;
+      strip(e, e.out, 0, D, 0, top, wallC, GLM.wall, x0, x1, {s: 0.5});
+      const mine = OP.filter(o => o.edge.i === e.i), list = mine.length ? mine.map(o => ({at: o.at, w: o.w, t: o.t})) : e === dw && e.len >= 2200 && !(Array.isArray(d.openings) && d.openings.length) ? [{at: (e.len - Math.min(2700, e.len - 600)) / 2, w: Math.min(2700, e.len - 600), t: 'slider'}] : [];
+      list.forEach(o => { const z0 = o.t === 'window' ? h + 900 : h + 15, z1 = h + 2130, a = o.at, b = o.at + o.w, fr = 55, bar = (s0, s1, y0, y1, dp) => strip(e, e.inn, 0, dp || 42, y0, y1, trim, GLM.plain, s0, s1);
+        const pane = (s0, s1) => { const p = (s, z) => at(s, 14).concat(z), W = (s1 - s0) / 1000, H = (z1 - z0) / 1000; poly([p(s0, z0), p(s1, z0), p(s1, z1), p(s0, z1)], [e.inn[0], -e.inn[1], 0], [[0, 0], [W, 0], [W, H], [0, H]], [W, H], [0.03, 0.03, 0.03], GLM.window, rnd()); };
+        if (o.t === 'door') { strip(e, e.inn, 0, 24, z0, z1, lin('#6d4a33'), GLM.door, a + fr, b - fr, {up: 1}); strip(e, e.inn, 24, 60, h + 950, h + 1090, lin('#b9bcbe'), GLM.metal, b - fr - 110, b - fr - 80); }
+        else if (o.t === 'window' || o.w < 1400) pane(a, b);
+        else { const n = o.w > 3300 ? 3 : 2; pane(a, b); for (let k = 1; k < n; k++) { const m = a + o.w * k / n; bar(m - 38, m + 38, z0, z1, 32); } bar(a, b, z0, z0 + 70, 32); }
+        if (o.t === 'window' && o.w > 1100) bar((a + b) / 2 - 22, (a + b) / 2 + 22, z0, z1, 32);
+        bar(a - 10, a + fr, z0, z1); bar(b - fr, b + 10, z0, z1); bar(a - 10, b + 10, z1 - fr, z1 + 10); bar(a - 10, b + 10, z0 - 15, z0 + 40, 58);
+        if (o.t === 'window') strip(e, e.inn, 0, 75, z0 - 60, z0 - 15, white, GLM.plain, a - 40, b + 40);
+        if (eve && o.t !== 'door' && lights.length < 8) { const p = X(at((a + b) / 2, 750).concat((z0 + z1) / 2)); lights.push([p[0], p[1], p[2], 0.95 * Math.min(1.6, o.w / 1800)]); } });
+      // eave, gutter and a roof sloping up away from the deck
+      part({plane: pl, roof: 1}); const ev = 520, nb = i => E[(i + E.length) % E.length], r0 = x0 < 0 ? x0 - 250 : nb(e.i - 1).house && inDeck(at(-300, 300)) ? -ev : 0, r1 = x1 > e.len ? x1 + 250 : nb(e.i + 1).house && inDeck(at(e.len + 300, 300)) ? e.len + ev : e.len, zE = h + 2480, rs = Math.tan(21 * Math.PI / 180), RD = Math.min(D, 4200);
+      strip(e, e.inn, 0, ev, zE, zE + 18, white, GLM.plain, r0, r1); strip(e, e.inn, ev - 20, ev, zE - 10, zE + 170, trim, GLM.plain, r0, r1); strip(e, e.inn, ev, ev + 110, zE + 50, zE + 165, trim, GLM.plain, r0, r1);
+      const rp = (s, o, z) => at(s, o).concat(z), zr = o => zE + 175 + (ev - o) * rs, W = (r1 - r0) / 1000, SL = (RD + ev) / 1000 / Math.cos(Math.atan(rs)), rn = [e.inn[0] * Math.sin(Math.atan(rs)), -e.inn[1] * Math.sin(Math.atan(rs)), Math.cos(Math.atan(rs))];
+      poly([rp(r0, ev + 60, zr(ev + 60)), rp(r1, ev + 60, zr(ev + 60)), rp(r1, -RD, zr(-RD)), rp(r0, -RD, zr(-RD))], rn, [[0, 0], [W, 0], [W, SL], [0, SL]], [W, SL], roofC, GLM.roof, 0);
+      [[r0, -1], [r1, 1]].forEach(q => { const p = [rp(q[0], ev, zE), rp(q[0], -RD, zE), rp(q[0], -RD, zr(-RD) - 5), rp(q[0], ev, zr(ev) - 5)]; poly(p, [u[0] * q[1], -u[1] * q[1], 0], [[0, 0], [4, 0], [4, 2], [0, 0.2]], [4, 2], wallC, GLM.wall, 0.5); });
+      part();
+    });
+    // ---- yard things, once ----
+    if (!photo && !d.parentId) siteOf(d).forEach(it => {
+      if (it.t === 'lawn') return;
+      if (it.t === 'paving') box(it.x, it.y, it.w, it.h, 0, 30, lin('#c9c3b7'), GLM.stone, {s: 0.9});
+      else if (it.t === 'garden') { box(it.x, it.y, it.w, it.h, 0, 60, lin('#5a4634'), GLM.soil, {s: 0.1}); const al = it.w >= it.h, len = al ? it.w : it.h, wd = al ? it.h : it.w, rr = Math.min(420, Math.max(160, wd * 0.42)), n = Math.max(1, Math.round(len / (rr * 1.7)));
+        for (let i = 0; i < n; i++) { const s = len * (i + 0.5) / n, k = 0.75 + 0.45 * rnd(); leaves(it.x + (al ? s : it.w / 2), it.y + (al ? it.h / 2 : s), 60 + rr * k * 0.75, rr * k, rr * k, 420, 50, ['#5f8a3e', '#7c9a4a', '#4d7440'][i % 3]); } }
+      else if (it.t === 'pool') { const c = lin('#d5cfc2'); [[-300, -300, it.w + 600, 300], [-300, it.h, it.w + 600, 300], [-300, 0, 300, it.h], [it.w, 0, 300, it.h]].forEach(q => box(it.x + q[0], it.y + q[1], q[2], q[3], 0, 45, c, GLM.stone, {s: 0.9})); flatQ(it.x, it.y, it.x + it.w, it.y + it.h, 8, [0, 0, 0], GLM.water, 0); }
+      else if (it.t === 'shed') { box(it.x, it.y, it.w, it.h, 0, 2100, lin('#b9bdb6'), GLM.roof, {s: 0}); box(it.x - 60, it.y - 60, it.w + 120, it.h + 120, 2100, 2160, trim, GLM.plain); }
+      else if (it.t === 'fence') { const e = it.dir === 'v' ? {a: [it.x, it.y], b: [it.x, it.y + it.w], len: it.w} : {a: [it.x, it.y], b: [it.x + it.w, it.y], len: it.w}, D2 = it.dir === 'v' ? [1, 0] : [0, 1], c = lin('#a58a66');
+        for (let s = 0; s < e.len; s += 104) strip(e, D2, -9, 9, 40, 1780, c, GLM.wood, s, Math.min(e.len, s + 100), {up: 1}); strip(e, D2, -20, 20, 1780, 1815, c, GLM.wood); for (let s = 0; s <= e.len; s += 2400) strip(e, D2, 9, 99, 0, 1780, c, GLM.wood, Math.max(0, s - 45), s + 45, {up: 1}); }
+      else if (it.t === 'tree') tree(it.x, it.y, it.w);
+    });
+    // a few trees well behind the house, so it sits in a garden and not an empty field
+    if (!photo && !li) { const a = openYaw(d), B = bbox([].concat(...all)), R = Math.hypot(B.w, B.h) / 2, f = [Math.sin(a), Math.cos(a)]; part({noCast: 1});
+      [[-1, 0.55, 5200], [-1, 0.05, 4200], [1, 0.75, 6000], [1, 0.2, 4600], [-0.25, 1, 6400], [0.4, 1.05, 5400]].forEach((q, i) => { const s = q[0] * (R + 9500), b = q[1] * (R + 11500);
+        tree(B.x0 + B.w / 2 + f[1] * s - f[0] * b, B.y0 + B.h / 2 - f[0] * s - f[1] * b, q[2], ["#5a7440", "#6d7f4c", "#4e6a3a"][i % 3]); });
+      for (let i = 0; i < 16; i++) { const s = (i / 15 - 0.5) * 2 * (R + 13000), b = R + 9000 - Math.abs(s) * 0.35, k = 900 + 700 * rnd(); leaves(B.x0 + B.w / 2 + f[1] * s - f[0] * b, B.y0 + B.h / 2 - f[0] * s - f[1] * b, k * 0.6, k, k * 0.85, 420, 85, ["#5f7a42", "#54703c", "#75854f"][i % 3]); }
+      part(); }
+    // ---- cut-outs: water, or a tree ----
+    (g.holes || []).forEach(q => { if (/tree/i.test(q.name || '')) { flatQ(q.x, q.y, q.x + q.w, q.y + q.h, 25, lin('#5a4634'), GLM.soil, 0.1); tree(q.x + q.w / 2, q.y + q.h / 2, 2600); return; }
+      const z = Math.max(20, h - 170), tile = lin('#a9c6cf'); flatQ(q.x, q.y, q.x + q.w, q.y + q.h, z, [0, 0, 0], GLM.water, 0); holeEdges(q).forEach(e => strip(e, e.out, 0, 14, 0, h - t - 4, tile, GLM.stone, 0, e.len, {s: 0.2})); });
+    // ---- footings and frame ----
+    const alu = g.sys === 'alu', fm = alu ? GLM.metal : GLM.pine, fc = g.frameCol.map(lin), steel = lin('#8f9598');
+    dr.foot.forEach(f => { box(f[0] - 160, f[1] - 160, 320, 320, 0, 28, lin('#9d9b95'), GLM.stone, {s: 0.1});
+      if (zB0 > 30) { if (g.posts) box(f[0] - 45, f[1] - 45, 90, 90, 28, zB0, alu ? fc[0] : lin('#8e8a6d'), fm, {up: 1}); else box(f[0] - 22, f[1] - 30, 44, 60, 28, zB0 + 20, steel, GLM.metal, {up: 1}); } });
+    dr.bearers.forEach(b => b.lines.forEach(l => beam([l[0], l[1]], [l[2], l[3]], b.wall ? 45 : (alu ? +g.bSize.split('x')[1] : g.memW) * g.ply, zB0, zJ0, fc[0], fm)));
+    dr.joists.forEach(l => beam([l[0], l[1]], [l[2], l[3]], g.memW, zJ0, zJ1 - 1, fc[1], fm));
+    E.forEach(e => strip(e, e.inn, 0, g.memW, zJ0, zJ1 - 1, fc[2], fm)); (g.holes || []).forEach(hl => holeEdges(hl).forEach(e => strip(e, e.inn, 0, g.memW, zJ0, zJ1 - 1, fc[2], fm)));
+    if (mode === 'frame') {
+      steps.forEach(s => { const G0 = stepGeom(d, d.steps[s.idx]), e = {a: s.a, b: s.b, len: s.w}, rise = h / (s.n + 1), run = s.n * s.going, p = lin('#c6ab76');
+        for (let i = 0; i < G0.stringers; i++) { const x = Math.min(s.w - 45, i * G0.sGap); for (let k = 1; k <= s.n; k++) strip(e, s.out, (k - 1) * s.going, k * s.going, Math.max(0, h - (k + 1) * rise - 60), h - k * rise - t, p, GLM.pine, x, x + 45); }
+        strip(e, s.out, run - 90, run, 0, 45, p, GLM.pine); });
+      return;
+    }
+    // ---- decking ----
+    const spots = dr.timber && dr.jcs ? dr.jcs : [], pin = lin('#5b5650'), screws = [];
+    dr.rows.forEach(r => r.parts.forEach(pt => {
+      const F = dr.field, at = y => F ? cutAt(F, true, y) : null, lo = at(pt.a + 1), hi = at(pt.b - 1);
+      (F ? r.segs : pt.segs).forEach(q => {
+        const jn = (r.joins || []).filter(j => j > q[0] + 1 && j < q[1] - 1), cuts = [q[0]].concat(jn, [q[1]]);
+        for (let i = 0; i < cuts.length - 1; i++) {
+          let a0 = cuts[i] + (i ? 1.5 : 0), a1 = cuts[i + 1] - (i < cuts.length - 2 ? 1.5 : 0), b0 = a0, b1 = a1;
+          if (F) { // angled and curved ends: each long edge of the board is cut where it meets the frame
+            const m = (a0 + a1) / 2, pick = S => S.find(s => s[0] < m && s[1] > m) || S.slice().sort((p, q2) => Math.abs(p[0] + p[1] - 2 * m) - Math.abs(q2[0] + q2[1] - 2 * m))[0], s0 = pick(lo), s1 = pick(hi); if (!s0 && !s1) continue;
+            const c = (s, x) => s ? Math.max(s[0], Math.min(s[1], x)) : x; const x0 = a0, x1 = a1; a0 = c(s0 || [m, m], x0); a1 = c(s0 || [m, m], x1); b0 = c(s1 || [m, m], x0); b1 = c(s1 || [m, m], x1); }
+          solid([dr.back(a0, pt.a), dr.back(a1, pt.a), dr.back(b1, pt.b), dr.back(b0, pt.b)], h - t, h, base, bm);
+          if (pt.b - pt.a > 60) spots.forEach(x => { if (x > Math.max(a0, b0) + 12 && x < Math.min(a1, b1) - 12) screws.push(dr.back(x, pt.a + 24), dr.back(x, pt.b - 24)); });
+        }
+      });
+    }));
+    if (screws.length < 5000) screws.forEach(p => { const k = [], r = 5; for (let i = 0; i < 6; i++) k.push([p[0] + r * Math.cos(i * 1.0472), p[1] + r * Math.sin(i * 1.0472), h + 0.7]); poly(k, [0, 0, 1], k.map(() => [0, 0]), [1, 1], pin, GLM.metal, 0); });
+    const bw = g.boardW;
+    dr.breakers.forEach(bk => bk.segs.forEach(q => solid([dr.back(bk.x, q[0]), dr.back(bk.x, q[1]), dr.back(bk.x + bw, q[1]), dr.back(bk.x + bw, q[0])], h - t, h + 0.4, base, bm)));
+    if (d.frame) {
+      const inner = insetPoly(d.pts, bw), n = E.length;
+      E.forEach((e, i) => { // real board lengths, mitred at the corners
+        const a = e.a, b = e.b, c = inner[(i + 1) % n], q = inner[i], mx = (bp.len || 4.8) * 1000, k = Math.max(1, Math.ceil(e.len / mx)), lerp = (p, r, f) => [p[0] + (r[0] - p[0]) * f, p[1] + (r[1] - p[1]) * f];
+        for (let j = 0; j < k; j++) { const f0 = j / k + (j ? 1 / e.len : 0), f1 = (j + 1) / k - (j < k - 1 ? 1 / e.len : 0); solid([lerp(a, b, f0), lerp(a, b, f1), lerp(q, c, f1), lerp(q, c, f0)], h - t, h, base, bm, {mitre: 1}); } });
+      (g.holes || []).forEach(hl => holeEdges(hl).forEach((e, i) => strip(e, e.inn, 0, bw, h - t, h, base, bm, i % 2 ? 0 : -bw, i % 2 ? e.len : e.len + bw)));
+    }
+    // ---- fascia ----
+    const openE = E.filter(e => !e.house);
+    if (g.fUp) { const top = h - t - 1, bot = Math.max(0, top - g.fUp.h); openE.forEach(e => uprights(e.len, bw, g.gap).forEach(q => strip(e, e.out, 0, t, bot, top, base, bm, q[0], q[1], {up: 1}))); }
+    else if (d.fascia === 'edge' && g.fRows) { for (let r = 0; r < g.fRows; r++) { const top = h - t - 1 - r * g.cover, bot = Math.max(0, top - bw); if (top > 5) openE.forEach(e => lengths(e, e.out, 0, t, bot, top, base, bm, r % 2)); } }
+    else if (d.fascia && d.fascia !== 'none') { const fh = d.fascia === 'fasciaEva150' ? 150 : 188, c = lin(FASCIA_COL[d.fascia] || '#7d3f22'), m = d.fascia === 'fasciaPine188' ? GLM.plain : d.fascia === 'fasciaEva150' ? GLM.comp : GLM.wood; openE.forEach(e => strip(e, e.out, 0, 20, Math.max(0, h - t - fh), h - t - 1, c, m)); }
+    // ---- steps ----
+    steps.forEach(s => {
+      const rise = h / (s.n + 1), e = {a: s.a, b: s.b, len: s.w}, tw = (s.going - 6) / 2, fT = d.fascia && d.fascia !== 'none' ? t : 0;
+      for (let k = 1; k <= s.n; k++) { const z = h - k * rise, o0 = (k - 1) * s.going + fT;
+        strip(e, s.out, o0, o0 + tw, z - t, z, base, bm, -6, s.w + 6); strip(e, s.out, o0 + tw + 6, o0 + s.going + 12, z - t, z, base, bm, -6, s.w + 6); // two boards, a small nosing
+        strip(e, s.out, o0 + s.going - t, o0 + s.going, Math.max(0, z - rise), z - t - 1, base, bm);                                                      // riser
+        [[0, 25], [s.w - 25, s.w]].forEach(q => strip(e, s.out, o0, o0 + s.going - t - 1, 0, z - t - 1, base, bm, q[0], q[1])); }                           // closed sides
+      if (d.stepLights) { const per = Math.max(2, Math.round(s.w / 900));
+        for (let j = 0; j <= s.n; j++) { const zc = h - (j + 0.5) * rise + 5, o = fT + j * s.going;
+          for (let i = 0; i < per; i++) { const x = s.w * (i + 0.5) / per; strip(e, s.out, o, o + 7, zc - 13, zc + 13, [0.9, 0.85, 0.7], GLM.lamp, x - 42, x + 42); }
+          if (eve && lights.length < 14) { const p = X([s.a[0] + s.u[0] * s.w / 2 + s.out[0] * (o + 130), s.a[1] + s.u[1] * s.w / 2 + s.out[1] * (o + 130), zc]); lights.push([p[0], p[1], p[2], 0.10]); } } }
+    });
+    // ---- balustrade ----
+    const BR = balRuns(d), st = balStyle(d)[0], tim = st === 'timber', mc = tim ? lin('#a9764a') : st === 'blade' ? lin('#3d4246') : lin('#2f3336'), mm0 = tim ? GLM.wood : GLM.metal, ss = lin('#b9bec2');
+    BR.runs.forEach(r => {
+      const e = E[r.edge], s0 = r.t0 + 25, s1 = r.t1 - 25, pw = tim ? 45 : 25, pane = (a, b, z0, z1, k0, k1) => strip(e, e.inn, k0, k1, z0, z1, [0.6, 0.8, 0.75], 6, a, b, {T: G});
+      if (st === 'frameless') { const k = Math.max(1, Math.round((s1 - s0) / 1200)); for (let i = 0; i < k; i++) { const a = s0 + (s1 - s0) * i / k + 10, b = s0 + (s1 - s0) * (i + 1) / k - 10; pane(a, b, h + 60, h + 1000, 49, 61); [a + 150, b - 150].forEach(x => { strip(e, e.inn, 34, 76, h, h + 130, ss, GLM.metal, x - 22, x + 22, {up: 1}); strip(e, e.inn, 10, 100, h, h + 9, ss, GLM.metal, x - 45, x + 45); }); } return; }
+      r.ts.forEach(x => { strip(e, e.inn, 30, 30 + pw * 2, h, h + 1000, mc, mm0, x - pw, x + pw, {up: 1}); if (!tim) strip(e, e.inn, 5, 105, h, h + 10, mc, mm0, x - 50, x + 50); });
+      if (tim) strip(e, e.inn, 20, 110, h + 1000, h + 1040, mc, mm0, s0 - 20, s1 + 20); else strip(e, e.inn, 30, 80, h + 1000, h + 1040, mc, mm0, s0, s1);
+      if (st === 'glass') r.ts.slice(1).forEach((x, i) => pane(r.ts[i] + pw + 12, x - pw - 12, h + 80, h + 960, 50, 60));
+      else if (st === 'wire') for (let z = h + 90; z < h + 990; z += 85) strip(e, e.inn, 53, 57, z, z + 4, ss, GLM.metal, s0, s1);
+      else { strip(e, e.inn, 30, 80, h + 60, h + 100, mc, mm0, s0, s1); const w = st === 'blade' ? 50 : 42, step = w + 95, n = Math.floor((s1 - s0 - 2 * pw) / step);
+        for (let i = 0; i < n; i++) { const x = s0 + pw + (s1 - s0 - 2 * pw - n * step) / 2 + i * step + 48; strip(e, e.inn, st === 'blade' ? 47 : 40, st === 'blade' ? 63 : 70, h + 100, h + 1000, mc, mm0, x, x + w, {up: 1}); } }
+    });
+  }
+}
+/* draws the realistic picture onto a canvas. passes: how smooth. ms: the longest to spend. False if this device can't, and the simple drawing is used instead */
+let glNo = 0; // goes up with each new picture, so an older one stops sharpening
+function glRender(cv, d, g, cam, mode, passes, ms, more, live){
+  const W = cv.width, H = cv.height, V = cam.view; let c;
+  if (V) c = {pos: V.cpos.map(x => x / 1000), rt: V.rt, up: V.up, fw: V.fw, foc: V.foc};
+  else {
+    const cp = Math.cos(cam.pitch), pos = [cam.tx + cam.dist * Math.sin(cam.yaw) * cp, cam.ty - cam.dist * Math.cos(cam.yaw) * cp, Math.max(150, cam.tz + cam.dist * Math.sin(cam.pitch))];
+    let fw = [cam.tx - pos[0], cam.ty - pos[1], cam.tz - pos[2]]; const fl = Math.hypot(...fw); fw = fw.map(x => x / fl); const rl = Math.hypot(fw[0], fw[1]) || 1, rt = [fw[1] / rl, -fw[0] / rl, 0];
+    c = {pos: pos.map(x => x / 1000), rt: rt, up: [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]], fw: fw, foc: Math.min(W, H) * 1.25};
+  }
+  if (!window.DeckGL || !DeckGL.ok()) return false;
+  try {
+    const key = mode + '|' + JSON.stringify(levelsOf(d).map(x => { const y = Object.assign({}, x); ['photo', 'share', 'act', 'overview', 'updated', 'name'].forEach(k => delete y[k]); return y; }));
+    if (!more) { glNo++; const m = DeckGL.hasMesh(key) || Object.assign(glMesh(d, g, mode), {key: key}); if (!DeckGL.begin(m, c, W, H)) return false; }
+    const done = DeckGL.run(passes, ms, live), ctx = cv.getContext('2d');
+    if (cam.bg) ctx.drawImage(cam.bg, 0, 0, W, H); else ctx.clearRect(0, 0, W, H);
+    DeckGL.show(ctx, W, H); return done ? 'done' : 'more';
+  } catch (e) { console.warn(e); return false; }
+}
 function dzCamDefault(d){
   const L = levelsOf(d), B = bbox(L.length > 1 ? [].concat(...L.map(levelPts)) : d.pts), size = Math.max(B.w, B.h, 3000), hh = Math.max(...L.map(x => +x.height || 0), +d.height || 0);
-  return {yaw: -0.55, pitch: 0.5, dist: size * 1.65, tx: B.x0 + B.w / 2, ty: -(B.y0 + B.h / 2), tz: Math.max(hh, 200) / 2};
+  const o = openYaw(d), off = Math.abs(Math.sin(2 * o)) > 0.3 ? 0 : -0.5; // already looking in from a corner when the house is on two sides
+  return {yaw: o + off, pitch: 0.26, dist: size * 1.5, tx: B.x0 + B.w / 2, ty: -(B.y0 + B.h / 2), tz: Math.max(hh, 200) / 2 + 550};
 }
-function dzRender3d(canvas, d, g, cam, mode){
+function dzRender3d(canvas, d, g, cam, mode, quick){
+  if (glRender(canvas, d, g, cam, mode, quick || 48, 2500, false, !!quick)) return;
   const ctx = canvas.getContext('2d'), Wd = canvas.width, Ht = canvas.height;
   const F = sceneFor(d, g, mode), eve = mode === 'evening', V = cam.view; // V: a camera worked out from a photo
   let cpos, fw, rt, up, foc;
@@ -2491,14 +2938,22 @@ function dz3Draw(){
     const ratio = im ? im.naturalHeight / im.naturalWidth : 0.75, ww = wrap.clientWidth || 600, hh = Math.min(ww * ratio, 640), w = hh / ratio;
     cv.style.width = w + 'px'; cv.style.height = hh + 'px'; cv.style.margin = '0 auto'; cv.style.cursor = dzDots ? 'pointer' : 'default';
     if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hh * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hh * dpr); }
-    dzPhotoRender(cv, d, dzCalc(d), dzDots); return;
+    dzPhotoRender(cv, d, dzCalc(d), dzDots, 4); clearTimeout(dz3Timer); // quick while a dot is moving, then the clean picture
+    dz3Timer = setTimeout(() => { if (dz3mode === 'photo' && view === 'design' && document.body.contains(cv)) dzPhotoRender(cv, d, dzCalc(d), dzDots); }, 220); return;
   }
   cv.style.display = 'block'; cv.style.width = ''; cv.style.margin = ''; cv.style.cursor = '';
   const w = wrap.clientWidth || 600, hgt = Math.round(Math.min(w * 0.68, 560));
   cv.style.height = hgt + 'px';
   if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(hgt * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(hgt * dpr); }
   if (!dz3cam || dz3cam.id !== d.id) dz3cam = Object.assign(dzCamDefault(d), {id: d.id});
-  dzRender3d(cv, d, dzCalc(d), dz3cam, dz3mode);
+  dzRender3d(cv, d, dzCalc(d), dz3cam, dz3mode, 3); dz3Sharpen(cv, d, dz3cam, dz3mode);
+}
+// once the view stops moving, keep adding passes until the picture is clean
+let dz3Timer = 0;
+function dz3Sharpen(cv, d, cam, mode){
+  clearTimeout(dz3Timer); const no = ++glNo;
+  const step = () => { if (no !== glNo || !document.body.contains(cv) || view !== 'design') return; if (glRender(cv, d, null, cam, mode, 64, 45, true) === 'more') dz3Timer = setTimeout(step, 15); };
+  dz3Timer = setTimeout(step, 90);
 }
 function dz3Image(d, g, mode, w, hgt){
   const c = document.createElement('canvas'); c.width = w; c.height = hgt;
@@ -2560,11 +3015,11 @@ function photoCamera(d, Wd, Ht){
   return {cpos: C, rt: [r1[0], r2[0], r3[0]], up: [-r1[1], -r2[1], -r3[1]], fw: [r1[2], r2[2], r3[2]], foc: f};
 }
 // the deck drawn on the photo; with dots, the corner dots and the outline with each side's length on top
-function dzPhotoRender(cv, d, g, dots){
+function dzPhotoRender(cv, d, g, dots, quick){
   const P = photoOf(d), ctx = cv.getContext('2d'), W = cv.width, H = cv.height, im = P && photoImg(P, () => dz3Draw());
   if (!im) { ctx.fillStyle = '#e8ece8'; ctx.fillRect(0, 0, W, H); return; }
   const V = photoCamera(d, W, H);
-  if (V) dzRender3d(cv, d, g, {view: V, bg: im}, 'photo'); else ctx.drawImage(im, 0, 0, W, H);
+  if (V) dzRender3d(cv, d, g, {view: V, bg: im}, 'photo', quick); else ctx.drawImage(im, 0, 0, W, H);
   if (!dots) return;
   const px = P.dots.map(q => [q[0] * W, q[1] * H]), C = photoCorners(d), k = W / (cv.clientWidth || W), E = dzEdges(levelRoot(d));
   ctx.save(); ctx.lineWidth = 2 * k; ctx.setLineDash([8 * k, 6 * k]); ctx.strokeStyle = '#fff';
